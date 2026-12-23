@@ -244,7 +244,8 @@ def run(units, isr_names=(), entries=(), whole=True):
                 not at & {"used", "section", "interrupt", "weak"}:
             home = {i for i, y in us if y["def"]}
             if not refs_in.get(nm, set()) - home and not is_header(defs[0]["loc"][0]):
-                add("could-be-static", defs[0], nm, full if refs_in.get(nm) else LIKELY)
+                add("could-be-static", defs[0], nm if refs_in.get(nm) else
+                    nm + ": 점검한 범위에 쓰는 곳이 없다. 다른 곳에서 쓰는지 확인한다", full if refs_in.get(nm) else LIKELY)
 
     for nm, m in tds.items():
         ls = list(m.values())

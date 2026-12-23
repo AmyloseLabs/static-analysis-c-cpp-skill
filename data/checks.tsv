@@ -100,7 +100,7 @@ declaration-mismatch	H	xtu	-	같은 대상의 선언이 서로 다르다	한 헤
 no-prior-declaration	M	ast	-	외부 함수나 변수를 정의하기 전에 선언이 보이지 않는다	헤더에 선언하고 포함하거나 static을 붙인다
 multiple-declaration	M	xtu	-	외부 대상을 여러 곳에서 선언했다	헤더 한 곳에만 선언한다
 definition-count	H	xtu	-	외부 대상의 정의가 하나가 아니다	정의를 하나만 둔다
-could-be-static	L	xtu	-	한 파일에서만 쓰는 외부 함수나 변수다	static을 붙인다
+could-be-static	L	xtu	-	다른 파일에서 쓰는 곳이 보이지 않는 외부 함수나 변수다	static을 붙인다
 missing-static	H	ast	-	static 대상의 다른 선언에 static이 없다	모든 선언에 static을 붙인다
 could-be-block-scope	L	ast	-	한 함수에서만 쓰는 파일 범위 변수다	함수 안으로 옮긴다
 inline-not-static	M	ast	-	inline 함수에 static이 없다	static inline으로 쓴다
