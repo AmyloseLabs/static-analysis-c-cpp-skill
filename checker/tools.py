@@ -10,6 +10,8 @@ NT = os.name == "nt"
 
 
 def home():
+    if os.environ.get("C_CHECK_HOME"):
+        return os.environ["C_CHECK_HOME"]
     b = os.environ.get("LOCALAPPDATA") if NT else os.path.expanduser("~/.local/share")
     return os.path.join(b or os.path.expanduser("~"), SKILL)
 
@@ -17,6 +19,8 @@ def home():
 def run(cmd, timeout=120, **kw):
     """(종료 코드, 표준 출력, 표준 오류). 실행하지 못하면 코드가 None."""
     env = dict(os.environ, LC_ALL="C", LANG="C")
+    if os.path.isabs(cmd[0]):       # PATH에 없는 도구도 자기 폴더의 DLL을 찾게 한다
+        env["PATH"] = os.path.dirname(cmd[0]) + os.pathsep + env.get("PATH", "")
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
                            env=env, **kw)

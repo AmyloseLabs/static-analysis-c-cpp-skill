@@ -1,0 +1,1052 @@
+== comment-nested
+/* a /* b */
+int x;
+-- good
+/* http://example.com */
+int x;
+== comment-line-splice
+// a \
+b
+int x;
+-- good
+// a
+int x;
+== commented-out-code
+/* x = 1; */
+int x;
+-- good
+/* x holds the count. */
+int x;
+== escape-unterminated
+const char *s = "\x41g";
+-- good
+const char *s = "\x41" "g";
+== trigraph
+const char *s = "what??(";
+-- good
+const char *s = "what?";
+== octal-constant
+int x = 010;
+-- good
+int x = 0;
+== unsigned-suffix
+unsigned x = 0x80000000;
+-- good
+unsigned x = 0x80000000U;
+== lowercase-l-suffix
+long x = 1l;
+-- good
+long x = 1L;
+== int-constant-macro-arg
+#include <stdint.h>
+uint32_t x = UINT32_C(1U);
+-- good
+#include <stdint.h>
+uint32_t x = UINT32_C(1);
+== small-int-constant-macro
+#include <stdint.h>
+uint8_t x = UINT8_C(1);
+-- good
+#include <stdint.h>
+uint32_t x = UINT32_C(1);
+== include-after-code
+int x;
+#include <stdint.h>
+-- good
+#include <stdint.h>
+int x;
+== include-bad-char
+#include "a'b.h"
+-- good
+#include <stdint.h>
+== include-form
+#include stdint.h
+-- good
+#include <stdint.h>
+== macro-keyword-name
+#define while if
+-- good
+#define LOOP 1
+== undef-used
+#define A 1
+#undef A
+-- good
+#define A 1
+== directive-in-macro-arg
+#define M(a) (a)
+int x = M(
+#ifdef B
+1
+#else
+2
+#endif
+);
+-- good
+#define M(a) (a)
+int x = M(1);
+== macro-param-paren
+#define DBL(a) (a * 2)
+-- good
+#define DBL(a) ((a) * 2)
+== if-directive-value
+#define V 5
+#if V
+#endif
+-- good
+#define V 5
+#if V == 5
+#endif
+== hash-operator
+#define S(a) #a
+-- good
+#define S(a) (a)
+== hash-then-paste
+#define S(a, b) #a ## b
+-- good
+#define S(a, b) a ## b
+== hash-param-mixed
+#define S(a) (a), #a
+-- good
+#define S(a) #a
+== bad-directive
+#defin A 1
+-- good
+#define A 1
+== conditional-split-file
+#ifdef A
+-- good
+#ifdef A
+#endif
+== reserved-macro
+#define __MY 1
+-- good
+#define MY 1
+== function-like-macro
+#define ADD(a, b) ((a) + (b))
+-- good
+#define STR(a) #a
+== include-guard
+// FILE: a.h
+int f(void);
+-- good
+// FILE: a.h
+#ifndef A_H
+#define A_H
+int f(void);
+#endif
+== unused-macro
+#define NEVER 1
+-- good
+#define ONCE 1
+int x = ONCE;
+== macro-name-clash
+#define abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij123A 1
+#define abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij123B 2
+-- good
+#define FIRST 1
+#define SECOND 2
+== identifier-macro-clash
+#define Sum(x, y) ((x) + (y))
+int Sum;
+-- good
+#define Sum(x, y) ((x) + (y))
+int total;
+== inline-asm-doc
+void f(void) { __asm("nop"); }
+-- good
+void f(void) { }
+== inline-asm-mixed
+int g;
+void f(void) { g = 1; __asm("nop"); }
+-- good
+void f(void) { __asm("nop"); }
+== language-extension
+int f(void) { return ({ 1; }); }
+-- good
+int f(void) { return 1; }
+== optional-library-ext
+#define __STDC_WANT_LIB_EXT1__ 1
+-- good
+#define WANT 1
+== stdarg-used
+#include <stdarg.h>
+-- good
+#include <stdint.h>
+== setjmp-used
+#include <setjmp.h>
+-- good
+#include <stdint.h>
+== signal-used
+#include <signal.h>
+-- good
+#include <stdint.h>
+== stdio-used
+#include <stdio.h>
+-- good
+#include <stdint.h>
+== time-used
+#include <time.h>
+-- good
+#include <stdint.h>
+== tgmath-used
+#include <tgmath.h>
+-- good
+#include <math.h>
+== fenv-exception-used
+int feclearexcept(int e);
+void f(void) { (void)feclearexcept(1); }
+-- good
+void f(void) { }
+== generic-not-macro
+int x = _Generic(1, int: 1, default: 2);
+-- good
+#define K(a) _Generic((a), int: 1, default: 2)
+== generic-side-effect
+#define K(a) _Generic((a)++, int: 1, default: 2)
+-- good
+#define K(a) _Generic((a), int: 1, default: 2)
+== generic-only-default
+#define K(a) _Generic((a), default: 2)
+-- good
+#define K(a) _Generic((a), int: 1, default: 2)
+== generic-default-position
+#define K(a) _Generic((a), int: 1, default: 2, long: 3)
+-- good
+#define K(a) _Generic((a), int: 1, long: 3, default: 2)
+== goto-used
+void f(void) { goto e; e: return; }
+-- good
+void f(void) { return; }
+== goto-backward
+void f(int a) { b: if (a == 1) { goto b; } }
+-- good
+void f(int a) { if (a == 1) { goto b; } b: return; }
+== goto-into-block
+void f(int a) { goto b; if (a == 1) { b: a = 2; } }
+-- good
+void f(int a) { if (a == 1) { goto b; } b: a = 2; }
+== loop-multiple-exit
+void f(int a) { while (a < 9) { if (a == 1) { break; } if (a == 2) { break; } a++; } }
+-- good
+void f(int a) { while (a < 9) { if (a == 1) { break; } a++; } }
+== multiple-return
+int f(int a) { if (a == 1) { return 1; } return 2; }
+-- good
+int f(int a) { int r = 2; if (a == 1) { r = 1; } return r; }
+== missing-braces
+int g;
+void f(int a) { if (a == 1) g = 1; }
+-- good
+int g;
+void f(int a) { if (a == 1) { g = 1; } else if (a == 2) { g = 2; } else { g = 3; } }
+== else-if-no-else
+int g;
+void f(int a) { if (a == 1) { g = 1; } else if (a == 2) { g = 2; } }
+-- good
+int g;
+void f(int a) { if (a == 1) { g = 1; } }
+== switch-malformed
+int g;
+void f(int a) { switch (a) { g = 1; case 1: g = 2; break; default: g = 3; break; } }
+-- good
+int g;
+void f(int a) { switch (a) { case 1: g = 2; break; default: g = 3; break; } }
+== switch-nested-label
+int g;
+void f(int a) { switch (a) { case 1: { case 2: g = 2; } break; default: g = 3; break; } }
+-- good
+int g;
+void f(int a) { switch (a) { case 1: case 2: g = 2; break; default: g = 3; break; } }
+== switch-fallthrough
+int g;
+void f(int a) { switch (a) { case 1: g = 1; case 2: g = 2; break; default: g = 3; break; } }
+-- good
+int g;
+void f(int a) { switch (a) { case 1: { g = 1; break; } case 2: g = 2; break; default: g = 3; break; } }
+== switch-no-default
+int g;
+void f(int a) { switch (a) { case 1: g = 1; break; case 2: g = 2; break; } }
+-- good
+int g;
+void f(int a) { switch (a) { case 1: g = 1; break; default: g = 0; break; } }
+== switch-default-position
+int g;
+void f(int a) { switch (a) { case 1: g = 1; break; default: g = 0; break; case 2: g = 2; break; } }
+-- good
+int g;
+void f(int a) { switch (a) { default: g = 0; break; case 1: g = 1; break; } }
+== switch-few-cases
+int g;
+void f(int a) { switch (a) { default: g = 0; break; } }
+-- good
+int g;
+void f(int a) { switch (a) { case 1: g = 1; break; default: g = 0; break; } }
+== switch-bool
+int g;
+void f(int a) { switch (a == 1) { case 0: g = 1; break; default: g = 0; break; } }
+-- good
+int g;
+void f(int a) { switch (a) { case 0: g = 1; break; default: g = 0; break; } }
+== comma-operator
+int g, h;
+void f(void) { g = 1, h = 2; }
+-- good
+int g, h;
+void f(void) { g = 1; h = 2; }
+== assignment-as-value
+int g, h;
+void f(void) { g = h = 2; }
+-- good
+int g, h;
+void f(void) { h = 2; g = h; }
+== assign-in-condition
+int g;
+void f(int a) { if ((g = a)) { g = 1; } }
+-- good
+int g;
+void f(int a) { g = a; if (g == 1) { g = 2; } }
+== sizeof-side-effect
+unsigned g;
+void f(int a) { g = sizeof(a++); }
+-- good
+unsigned g;
+void f(int a) { g = sizeof(a); }
+== logical-rhs-side-effect
+int g;
+int f(int a) { return (a == 1) && (g++ == 2); }
+-- good
+int g;
+int f(int a) { return (a == 1) && (g == 2); }
+== increment-mixed
+int g[4];
+void f(int a) { g[a++] = 1; }
+-- good
+int g[4];
+void f(int a) { g[a] = 1; a++; }
+== init-list-side-effect
+void f(int a) { int b[2] = { a++, 1 }; (void)b; }
+-- good
+void f(int a) { int b[2] = { a, 1 }; (void)b; }
+== implicit-precedence
+int f(int a, int b) { return a + b * 2; }
+-- good
+int f(int a, int b) { return a + (b * 2); }
+== for-loop-form
+int g;
+void f(void) { for (int i = 0; i < 9; i++) { i = 3; } }
+-- good
+int g;
+void f(void) { for (int i = 0; i < 9; i++) { g = i; } }
+== float-loop-counter
+int g;
+void f(void) { for (float i = 0.0f; i < 9.0f; i += 1.0f) { g = 1; } }
+-- good
+int g;
+void f(void) { for (int i = 0; i < 9; i++) { g = i; } }
+== invariant-condition
+#include <stdint.h>
+int g;
+void f(uint8_t a) { if (a < 256) { g = 1; } }
+-- good
+#include <stdint.h>
+int g;
+void f(uint8_t a) { if (a < 255U) { g = 1; } while (1) { } }
+== condition-not-boolean
+int g;
+void f(int a) { if (a) { g = 1; } }
+-- good
+#include <stdbool.h>
+int g;
+void f(int a, bool b) { if (a != 0) { g = 1; } if (b) { g = 2; } }
+== unreachable-code
+int g;
+int f(void) { return 1; g = 2; }
+-- good
+int g;
+int f(void) { g = 2; return 1; }
+== dead-code
+void f(int a) { a + 1; }
+-- good
+void f(int a) { (void)a; }
+== compare-as-statement
+int g;
+void f(int a) { g == a; }
+-- good
+int g;
+void f(int a) { g = a; }
+== unused-type
+typedef int unused_t;
+-- good
+typedef int used_t;
+used_t x;
+== unused-tag
+struct never { int a; };
+-- good
+struct used { int a; };
+struct used x;
+== unused-label
+void f(void) { e: return; }
+-- good
+void f(void) { goto e; e: return; }
+== unused-parameter
+void f(int a) { }
+-- good
+void f(int a) { (void)a; __asm volatile("" : : "r"(a)); }
+== unused-object
+void f(void) { int a; }
+-- good
+void f(void) { unsigned a; __asm volatile("mrs %0, primask" : "=r"(a)); }
+== external-name-clash
+int abcdefghijabcdefghijabcdefghij1A;
+int abcdefghijabcdefghijabcdefghij1B;
+-- good
+int abcA;
+int abcB;
+== scope-name-clash
+static int abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij123A;
+static int abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij123B;
+-- good
+static int first;
+static int second;
+== shadowed-name
+int a;
+void f(void) { int a = 1; (void)a; }
+-- good
+int a;
+void f(void) { int b = 1; (void)b; }
+== typedef-name-reuse
+typedef int name_t;
+name_t x;
+void f(void) { int name_t = 1; (void)name_t; }
+-- good
+typedef int name_t;
+name_t x;
+== tag-name-reuse
+struct s { int a; };
+struct s x;
+void f(void) { int s = 1; (void)s; }
+-- good
+struct s { int a; };
+struct s x;
+== external-name-reuse
+int count;
+void f(void) { int count = 1; (void)count; }
+-- good
+int count;
+void f(void) { int n = 1; (void)n; }
+== internal-name-reuse
+// FILE: a.c
+static int n;
+int fa(void) { return n; }
+// FILE: b.c
+static int n;
+int fb(void) { return n; }
+-- good
+// FILE: a.c
+static int na;
+int fa(void) { return na; }
+// FILE: b.c
+static int nb;
+int fb(void) { return nb; }
+== reserved-identifier
+int _Value;
+-- good
+int value;
+== similar-names
+int count1;
+int countl;
+-- good
+int alpha;
+int beta;
+== bitfield-type
+struct s { int a : 2; };
+-- good
+struct s { unsigned int a : 2; };
+== bitfield-signed-single
+struct s { signed int a : 1; };
+-- good
+struct s { signed int a : 2; };
+== bitfield-in-union
+union u { unsigned int a : 2; };
+-- good
+struct u { unsigned int a : 2; };
+== prototype-form
+int f();
+-- good
+int f(void);
+== declaration-mismatch
+// FILE: a.c
+extern int v;
+int fa(void) { return v; }
+// FILE: b.c
+long v;
+-- good
+// FILE: a.c
+extern int v;
+int fa(void) { return v; }
+// FILE: b.c
+int v;
+== no-prior-declaration
+int f(void) { return 1; }
+-- good
+int f(void);
+int f(void) { return 1; }
+== multiple-declaration
+// FILE: a.c
+extern int v;
+int fa(void) { return v; }
+// FILE: b.c
+extern int v;
+int fb(void) { return v; }
+-- good
+// FILE: a.h
+#ifndef A_H
+#define A_H
+extern int v;
+#endif
+// FILE: a.c
+#include "a.h"
+int fa(void) { return v; }
+// FILE: b.c
+#include "a.h"
+int fb(void) { return v; }
+== definition-count
+// FILE: a.c
+int v = 1;
+// FILE: b.c
+int v = 2;
+-- good
+// FILE: a.c
+int v = 1;
+// FILE: b.c
+extern int v;
+int fb(void) { return v; }
+== could-be-static
+// FILE: a.c
+int v = 1;
+int fa(void) { return v; }
+// FILE: b.c
+int fa(void);
+int fb(void) { return fa(); }
+-- good
+// FILE: a.c
+static int v = 1;
+int fa(void) { return v; }
+// FILE: b.c
+int fa(void);
+static int fb(void) { return fa(); }
+int main(void) { return fb(); }
+== missing-static
+static int f(void);
+int f(void) { return 1; }
+-- good
+static int f(void);
+static int f(void) { return 1; }
+== could-be-block-scope
+static int n;
+int f(void) { n++; return n; }
+-- good
+static int n;
+int f(void) { n++; return n; }
+int g(void) { return n; }
+== inline-not-static
+inline int f(void) { return 1; }
+-- good
+static inline int f(void) { return 1; }
+== extern-array-size
+extern int a[];
+-- good
+extern int a[4];
+== enum-duplicate-value
+enum e { A = 1, B, C = 2 };
+-- good
+enum e { A = 1, B = 2, C = 2 };
+== pointer-could-be-const
+int f(int *p) { return *p; }
+-- good
+int f(const int *p) { return *p; }
+void g(int *p) { *p = 1; }
+== restrict-used
+void f(int *restrict p);
+-- good
+void f(int *p);
+== alignment-mismatch
+extern _Alignas(8) int a;
+extern int a;
+-- good
+extern _Alignas(8) int a;
+== alignment-zero
+_Alignas(0) int a;
+-- good
+_Alignas(8) int a;
+== alignment-multiple
+_Alignas(4) _Alignas(8) int a;
+-- good
+_Alignas(8) int a;
+== definition-in-header
+// FILE: a.h
+int v;
+// FILE: a.c
+#include "a.h"
+-- good
+// FILE: a.h
+extern int v;
+// FILE: a.c
+#include "a.h"
+== extern-in-source
+extern int v;
+int f(void) { return v; }
+-- good
+int v;
+int f(void) { return v; }
+== basic-type-used
+unsigned int a;
+-- good
+#include <stdint.h>
+typedef unsigned int my_uint32_t;
+uint32_t a;
+== init-braces
+int a[2][2] = { 1, 2, 3, 4 };
+-- good
+int a[2][2] = { { 1, 2 }, { 3, 4 } };
+== init-partial-array
+int a[4] = { 1, 2 };
+-- good
+int a[4] = { 0 };
+int b[2] = { 1, 2 };
+== init-duplicate
+int a[2] = { [0] = 1, [0] = 2 };
+-- good
+int a[2] = { [0] = 1, [1] = 2 };
+== init-designated-size
+int a[] = { [1] = 1 };
+-- good
+int a[2] = { [1] = 1 };
+== init-designated-mixed
+int a[3] = { [0] = 1, 2, [2] = 3 };
+-- good
+int a[3] = { [0] = 1, [1] = 2, [2] = 3 };
+== atomic-uninitialized
+void f(void) { _Atomic int a; a = 1; }
+-- good
+void f(void) { _Atomic int a = 0; a = 1; }
+== operand-category
+#include <stdint.h>
+int32_t f(int32_t a) { return a << 1; }
+-- good
+#include <stdint.h>
+uint32_t f(uint32_t a) { return a << 1; }
+== char-arithmetic
+int f(char a, char b) { return a + b; }
+-- good
+char f(char a) { return a + 1; }
+== assign-category
+#include <stdint.h>
+void f(uint32_t a) { uint8_t b = a; (void)b; }
+-- good
+#include <stdint.h>
+#include <stdbool.h>
+void f(uint8_t a) { uint32_t b = a; uint8_t c = 10; bool d = true; uint8_t e = a + a; (void)b; (void)c; (void)d; (void)e; }
+== mixed-category
+#include <stdint.h>
+uint32_t f(uint32_t a, int32_t b) { return a + b; }
+-- good
+#include <stdint.h>
+uint32_t f(uint32_t a, uint8_t b) { return a + b; }
+== cast-category
+#include <stdbool.h>
+bool f(int a) { return (bool)a; }
+-- good
+#include <stdbool.h>
+bool f(int a) { return a != 0; }
+== composite-widening
+#include <stdint.h>
+uint32_t f(uint16_t a, uint16_t b) { return a * b; }
+-- good
+#include <stdint.h>
+uint32_t f(uint16_t a, uint16_t b) { return (uint32_t)a * b; }
+== composite-mixed-width
+#include <stdint.h>
+uint32_t f(uint32_t a, uint16_t b) { return a + (b * b); }
+-- good
+#include <stdint.h>
+uint32_t f(uint32_t a, uint16_t b) { return a + ((uint32_t)b * b); }
+== composite-cast
+#include <stdint.h>
+uint32_t f(uint16_t a, uint16_t b) { return (uint32_t)(a + b); }
+-- good
+#include <stdint.h>
+uint32_t f(uint16_t a, uint16_t b) { return (uint32_t)a + b; }
+== shift-range
+#include <stdint.h>
+uint32_t f(uint8_t a) { return a << 9U; }
+-- good
+#include <stdint.h>
+uint32_t f(uint32_t a) { return a << 9U; }
+== constant-wrap
+unsigned a = 0U - 1U;
+-- good
+unsigned a = 2U - 1U;
+== sizeof-array-param
+unsigned f(int a[4]) { return sizeof(a); }
+-- good
+int a[4];
+unsigned f(void) { return sizeof(a); }
+== atomic-member-access
+_Atomic struct s { int a; } v;
+int f(void) { return v.a; }
+-- good
+struct s { int a; } v;
+int f(void) { return v.a; }
+== string-literal-nonconst
+char *s = "a";
+-- good
+const char *s = "a";
+char t[] = "a";
+== null-zero
+int *p = 0;
+-- good
+#include <stddef.h>
+int *p = NULL;
+== null-implicit
+int g;
+void f(const int *p) { if (p) { g = 1; } }
+-- good
+#include <stddef.h>
+int g;
+void f(const int *p) { if (p != NULL) { g = 1; } }
+== cast-function-pointer
+typedef void (*fn)(void);
+int h(int a);
+fn p = (fn)h;
+-- good
+typedef void (*fn)(void);
+void h(void);
+fn p = h;
+== cast-incomplete-pointer
+struct s;
+int *f(struct s *p) { return (int *)p; }
+-- good
+struct s;
+struct s *f(struct s *p) { return p; }
+== cast-object-pointer
+long long *f(int *p) { return (long long *)p; }
+-- good
+unsigned char *f(int *p) { return (unsigned char *)p; }
+== cast-pointer-integer
+unsigned f(int *p) { return (unsigned)p; }
+-- good
+#include <stddef.h>
+int *f(void) { return NULL; }
+== cast-void-pointer
+int *f(void *p) { return (int *)p; }
+-- good
+void *f(int *p) { return p; }
+== cast-void-arithmetic
+unsigned f(void *p) { return (unsigned)p; }
+-- good
+void *f(void *p) { return p; }
+== cast-pointer-nonint
+#include <stdbool.h>
+bool f(int *p) { return (bool)p; }
+-- good
+#include <stdbool.h>
+#include <stddef.h>
+bool f(int *p) { return p != NULL; }
+== cast-drops-qualifier
+int *f(const int *p) { return (int *)p; }
+-- good
+const int *f(int *p) { return p; }
+== pointer-arithmetic
+int *f(int *p) { return p + 1; }
+-- good
+int *f(int *p) { p++; return &p[1]; }
+== pointer-nesting
+int ***p;
+-- good
+int **p;
+== pointer-compare
+int f(const int *a, const int *b) { return a < b; }
+-- good
+int f(const int *a, const int *b) { return a == b; }
+== flexible-array
+struct s { int n; int a[]; };
+-- good
+struct s { int n; int a[2]; };
+== variable-length-array
+void f(int n) { int a[n]; (void)a; }
+-- good
+void f(void) { int a[4]; (void)a; }
+== temporary-array
+struct s { int a[2]; };
+struct s h(void);
+int *f(void) { return h().a; }
+-- good
+struct s { int a[2]; };
+struct s h(void);
+int f(void) { return h().a[0]; }
+== pointer-to-vla
+void f(int n) { int (*a)[n] = 0; (void)a; }
+-- good
+void f(void) { int (*a)[4] = 0; (void)a; }
+== union-used
+union u { int a; float b; };
+-- good
+struct u { int a; float b; };
+== union-unset-member
+union u { int a; float b; };
+float f(void) { union u v; v.a = 1; return v.b; }
+-- good
+union u { int a; float b; };
+int f(void) { union u v; v.a = 1; return v.a; }
+== recursion
+int f(int a) { return (a == 0) ? 0 : f(a - 1); }
+-- good
+int f(int a) { return a; }
+int g(int a) { return f(a); }
+== array-arg-size
+void f(int a[4]);
+void g(void) { int b[2] = { 1, 2 }; f(b); }
+-- good
+void f(int a[4]);
+void g(void) { int b[4] = { 1, 2, 3, 4 }; f(b); }
+== array-static-param
+void f(int a[static 4]);
+-- good
+void f(int a[4]);
+== unused-return-value
+int h(void);
+void f(void) { h(); }
+-- good
+int h(void);
+void f(void) { (void)h(); }
+== error-return-unchecked
+#include <stdio.h>
+void f(void) { FILE *p = fopen("a", "r"); (void)fgetc(p); }
+-- good
+#include <stdio.h>
+void f(void) { FILE *p = fopen("a", "r"); if (p != NULL) { (void)fgetc(p); } }
+== parameter-modified
+void f(int a) { a = 1; }
+-- good
+void f(int a) { int b = a; b = 1; (void)b; }
+== noreturn-returns
+_Noreturn void f(int a) { if (a == 1) { return; } while (1) { } }
+-- good
+_Noreturn void f(void) { while (1) { } }
+== noreturn-nonvoid
+_Noreturn int f(void);
+-- good
+_Noreturn void f(void);
+== could-be-noreturn
+int g;
+void f(void) { while (1) { g++; } }
+-- good
+int g;
+void f(void) { g++; }
+== function-address
+void h(void);
+void (*p)(void) = h;
+-- good
+void h(void);
+void (*p)(void) = &h;
+== qualified-function-type
+typedef int fn(void);
+const fn h;
+-- good
+typedef int fn(void);
+fn h;
+== heap-used
+#include <stdlib.h>
+void f(void) { free(malloc(4)); }
+-- good
+void f(void) { }
+== heap-used-any
+void *pvPortMalloc(unsigned n);
+void *f(void) { return pvPortMalloc(4); }
+-- good
+void f(void) { }
+== atoi-used
+#include <stdlib.h>
+int f(const char *s) { return atoi(s); }
+-- good
+#include <stdlib.h>
+long f(const char *s) { return strtol(s, NULL, 10); }
+== exit-used
+#include <stdlib.h>
+void f(void) { exit(1); }
+-- good
+void f(void) { }
+== bsearch-qsort-used
+#include <stdlib.h>
+int c(const void *a, const void *b);
+void f(int *p) { qsort(p, 2, 4, c); }
+-- good
+void f(void) { }
+== system-used
+#include <stdlib.h>
+void f(void) { (void)system("a"); }
+-- good
+void f(void) { }
+== rand-used
+#include <stdlib.h>
+int f(void) { return rand(); }
+-- good
+int f(void) { return 1; }
+== unsafe-string-function
+#include <string.h>
+void f(char *d, const char *s) { (void)strcpy(d, s); }
+-- good
+#include <string.h>
+void f(char *d, const char *s) { (void)strncpy(d, s, 4); }
+== format-string-variable
+#include <stdio.h>
+void f(const char *s) { (void)printf(s); }
+-- good
+#include <stdio.h>
+void f(const char *s) { (void)printf("%s", s); }
+== ctype-argument
+#include <ctype.h>
+int f(char c) { return isdigit(c); }
+-- good
+#include <ctype.h>
+int f(char c) { return isdigit((unsigned char)c); }
+== memcmp-string
+#include <string.h>
+int f(const char *a, const char *b) { return memcmp(a, b, 4); }
+-- good
+#include <string.h>
+int f(const char *a, const char *b) { return strncmp(a, b, 4); }
+== memcpy-type-mismatch
+#include <string.h>
+void f(int *a, const float *b) { (void)memcpy(a, b, 4); }
+-- good
+#include <string.h>
+void f(int *a, const int *b) { (void)memcpy(a, b, 4); }
+== memcmp-type
+#include <string.h>
+struct s { int a; };
+int f(const struct s *a, const struct s *b) { return memcmp(a, b, 4); }
+-- good
+#include <string.h>
+int f(const int *a, const int *b) { return memcmp(a, b, 4); }
+== const-library-pointer
+#include <stdlib.h>
+char *f(void) { char *p = getenv("A"); return p; }
+-- good
+#include <stdlib.h>
+const char *f(void) { const char *p = getenv("A"); return p; }
+== memory-order
+#include <stdatomic.h>
+int g = memory_order_relaxed;
+-- good
+#include <stdatomic.h>
+int g = memory_order_seq_cst;
+== file-pointer-deref
+#include <stdio.h>
+void f(FILE *p) { FILE q = *p; (void)q; }
+-- good
+#include <stdio.h>
+void f(FILE *p) { (void)fclose(p); }
+== eof-compare
+#include <stdio.h>
+int f(void) { char c = (char)getchar(); return c == EOF; }
+-- good
+#include <stdio.h>
+int f(void) { int c = getchar(); return c == EOF; }
+== errno-not-cleared
+#include <errno.h>
+#include <stdlib.h>
+long f(const char *s) { long r = strtol(s, NULL, 10); if (errno != 0) { r = 0; } return r; }
+-- good
+#include <errno.h>
+#include <stdlib.h>
+long f(const char *s) { errno = 0; long r = strtol(s, NULL, 10); if (errno != 0) { r = 0; } return r; }
+== errno-not-tested
+#include <errno.h>
+#include <stdlib.h>
+long f(const char *s) { errno = 0; long r = strtol(s, NULL, 10); return r; }
+-- good
+#include <errno.h>
+#include <stdlib.h>
+long f(const char *s) { errno = 0; long r = strtol(s, NULL, 10); if (errno != 0) { r = 0; } return r; }
+== errno-wrong-test
+#include <errno.h>
+int h(void);
+int f(void) { int r = h(); if (errno != 0) { r = 0; } return r; }
+-- good
+int h(void);
+int f(void) { return h(); }
+== thread-object-direct
+typedef struct { int a; } mtx_t;
+extern mtx_t a, b;
+void f(void) { a = b; }
+-- good
+typedef struct { int a; } mtx_t;
+int mtx_lock(mtx_t *m);
+extern mtx_t a;
+int f(void) { return mtx_lock(&a); }
+== thread-object-storage
+typedef struct { int a; } mtx_t;
+void f(void) { mtx_t m; (void)m; }
+-- good
+typedef struct { int a; } mtx_t;
+void f(void) { static mtx_t m; (void)m; }
+== dynamic-thread
+int thrd_create(void);
+void f(void) { (void)thrd_create(); }
+-- good
+int thrd_create(void);
+int main(void) { return thrd_create(); }
+== obsolescent-feature
+int f();
+-- good
+int f(void);
+== isr-shared-not-volatile
+static int flag;
+void TIM_IRQHandler(void) { flag = 1; }
+int f(void) { return flag; }
+-- good
+static volatile int flag;
+void TIM_IRQHandler(void) { flag = 1; }
+int f(void) { return flag; }
+== isr-nonatomic-access
+static volatile unsigned n;
+void TIM_IRQHandler(void) { n++; }
+void f(void) { n--; }
+-- good
+static volatile unsigned n;
+void __disable_irq(void);
+void TIM_IRQHandler(void) { n++; }
+void f(void) { __disable_irq(); n--; }
+== isr-blocking-call
+void HAL_Delay(unsigned n);
+static void h(void) { HAL_Delay(1); }
+void TIM_IRQHandler(void) { h(); }
+-- good
+void HAL_Delay(unsigned n);
+void f(void) { HAL_Delay(1); }
+== unbounded-wait
+extern volatile unsigned reg;
+void f(void) { while ((reg & 1U) == 0U) { } }
+-- good
+extern volatile unsigned reg;
+void f(void) { unsigned n = 9U; while (((reg & 1U) == 0U) && (n > 0U)) { n--; } }
+== sizeof-pointer
+#include <string.h>
+void f(int *p) { (void)memset(p, 0, sizeof(p)); }
+-- good
+#include <string.h>
+void f(int *p) { (void)memset(p, 0, sizeof(*p)); }
+== semicolon-body
+int g;
+void f(int a) { if (a == 1); { g = 1; } }
+-- good
+int g;
+void f(int a) { if (a == 1) { g = 1; } }
+== use-of-assert-side-effect
+#include <assert.h>
+void f(int a) { assert(a++ > 0); }
+-- good
+#include <assert.h>
+void f(int a) { assert(a > 0); }

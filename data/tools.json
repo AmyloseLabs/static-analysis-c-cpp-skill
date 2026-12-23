@@ -1,0 +1,17 @@
+{
+ "python": {
+  "name": "Python (휴대용)", "version": "3.12.10", "license": "PSF License", "size_mb": 11, "need": "필수",
+  "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
+  "sha256": "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3", "dir": "python-3.12.10"
+ },
+ "gcc": {
+  "name": "arm-none-eabi-gcc (xPack)", "version": "15.2.1-1.1", "license": "GPLv3 + GCC Runtime Library Exception", "size_mb": 336, "need": "필수",
+  "url": "https://github.com/xpack-dev-tools/arm-none-eabi-gcc-xpack/releases/download/v15.2.1-1.1/xpack-arm-none-eabi-gcc-15.2.1-1.1-win32-x64.zip",
+  "sha256": "bae6a3d1667697ce750c3b13d6d26d80973ecedc2cc87bf04869e83447fd93ea", "dir": "xpack-arm-none-eabi-gcc-15.2.1-1.1", "nested": true
+ },
+ "clang-tidy": {
+  "name": "clang-tidy", "version": "23.1.8", "license": "Apache-2.0 WITH LLVM-exception", "size_mb": 28, "need": "권장",
+  "url": "https://files.pythonhosted.org/packages/5d/23/1547aca28cd69b18ef503070f16e35ded67bfb0c30452f34332b7bbefd08/clang_tidy-23.1.8-py2.py3-none-win_amd64.whl",
+  "sha256": "ff0670e43cca7ef4d8314442e9907ff494ea23916d90fff78c354d320c86fdd3", "dir": "clang-tidy-23.1.8"
+ }
+}

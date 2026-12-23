@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""점검마다 위반 예에서 나오고 정상 예에서 나오지 않는지 확인한다."""
+import concurrent.futures as cf
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.dont_write_bytecode = True
+from checker import common, engine, tools  # noqa: E402
+
+
+def cases():
+    out, cur, part = [], None, None
+    with open(os.path.join(ROOT, "tests", "cases.txt"), encoding="utf-8") as f:
+        for ln in f:
+            if ln.startswith("== "):
+                cur = [ln[3:].strip(), "", ""]
+                out.append(cur)
+                part = 1
+            elif ln.startswith("-- good"):
+                part = 2
+            else:
+                cur[part] += ln
+    return out
+
+
+def write(d, text):
+    name, buf = "t.c", ""
+    files = {}
+    for ln in text.splitlines(True):
+        if ln.startswith("// FILE: "):
+            if buf.strip():
+                files[name] = buf
+            name, buf = ln[9:].strip(), ""
+        else:
+            buf += ln
+    files[name] = buf
+    os.makedirs(d)
+    for n, b in files.items():
+        with open(os.path.join(d, n), "w", encoding="utf-8", newline="\n") as f:
+            f.write(b)
+
+
+def scan(d, gcc):
+    s = engine.Scan(d, {"flags": ["-mcpu=cortex-m4", "-mthumb"]}, {"fast": True, "jobs": 1, "no_cache": True,
+                                                                  "gcc": gcc})
+    s.run([])
+    return s
+
+
+def main():
+    gcc = tools.find_gcc()
+    if not gcc:
+        print("arm-none-eabi-gcc가 필요하다")
+        return 2
+    tmp = tempfile.mkdtemp(prefix="c-check-test-")
+    bad, n = [], 0
+    try:
+        cs = cases()
+        jobs = []
+        for i, (cid, b, g) in enumerate(cs):
+            for k, t in (("bad", b), ("good", g)):
+                d = os.path.join(tmp, "%03d_%s" % (i, k))
+                write(d, t)
+                jobs.append((cid, k, d))
+        with cf.ThreadPoolExecutor(max(2, (os.cpu_count() or 4))) as ex:
+            res = list(ex.map(lambda j: scan(j[2], gcc), jobs))
+        for (cid, k, d), s in zip(jobs, res):
+            n += 1
+            hit = any(f.id == cid for f in s.findings)
+            if hit != (k == "bad"):
+                bad.append("%s: %s 예에서 %s" % (cid, "위반" if k == "bad" else "정상",
+                                                "나오지 않았다" if k == "bad" else "나왔다"))
+            for u in s.units:
+                for x in u["notes"]:
+                    if "내부 오류" in x:
+                        bad.append("%s(%s): %s" % (cid, k, x))
+        ck = common.load_checks()
+        auto = {i for i, c in ck.items() if set(c.method) & {"text", "ast", "type", "xtu", "flow"}}
+        miss = sorted(auto - {c[0] for c in cs})
+        if miss:
+            bad.append("시험이 없는 자체 점검: " + ", ".join(miss))
+        # 억제 주석, 기준선, 종료 코드
+        d = os.path.join(tmp, "cli")
+        write(d, "int f(void);\nint f(void)\n{\n    int r = 010; /* c-check: allow octal-constant 시험용 */\n"
+                 "    return r;\n}\n")
+        sc = [sys.executable, os.path.join(ROOT, "scripts", "scan.py"), "--root", d, "--gcc", gcc, "--fast"]
+
+        def cli(*a):
+            return subprocess.run(sc + list(a), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        cli("--save-baseline")
+        with open(os.path.join(d, ".c-check", "result.json"), encoding="utf-8") as f:
+            r = json.load(f)
+        if any(x["check"] == "octal-constant" for x in r["findings"]) or len(r["allowed"]) != 1:
+            bad.append("억제 주석이 동작하지 않는다")
+        if cli("--new").returncode != 0:
+            bad.append("기준선 뒤에 새 지적이 없으면 종료 코드가 0이어야 한다")
+        with open(os.path.join(d, "t.c"), "r+", encoding="utf-8") as f:
+            t = f.read()
+            f.seek(0)
+            f.write("\n\n\n" + t + "int g(void);\nint g(void)\n{\n    return 011;\n}\n")
+        if cli("--new").returncode != 1:
+            bad.append("새 위반이 있으면 종료 코드가 1이어야 한다")
+        with open(os.path.join(d, ".c-check", "result.json"), encoding="utf-8") as f:
+            r = json.load(f)
+        if {x["line"] for x in r["findings"]} - set(range(10, 16)):
+            bad.append("줄이 밀린 기존 지적을 새 지적으로 보았다: %s" % [
+                (x["check"], x["line"]) for x in r["findings"]])
+        with open(os.path.join(d, "t.c"), "w", encoding="utf-8") as f:
+            f.write('#include "none.h"\nint a;\n')
+        if cli().returncode != 2:
+            bad.append("헤더가 없으면 종료 코드가 2여야 한다")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print("pycparser %s, 예제 %d개, 점검 %d종" % (engine.VERSION, n, len(cs)))
+    for b in bad:
+        print("실패: " + b)
+    print("모두 통과" if not bad else "실패 %d건" % len(bad))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except AttributeError:
+        pass
+    sys.exit(main())

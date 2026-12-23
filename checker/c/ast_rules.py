@@ -46,6 +46,12 @@ STDLIB = set("abs labs malloc free calloc realloc memcpy memmove memset memcmp s
 ERRNO_FN = set("ftell fgetpos fsetpos fgetwc fputwc strtoimax strtoumax strtol strtoul strtoll "
                "strtoull strtof strtod strtold wcstoimax wcstoumax wcstol wcstoul wcstoll wcstoull "
                "wcstof wcstod wcstold wcrtomb wcsrtombs mbrtowc".split())
+ERR_FN = set("fopen freopen tmpfile malloc calloc realloc aligned_alloc pvPortMalloc strtol strtoul "
+             "strtoll strtoull fgets fread fwrite fseek ftell fclose fflush fputs snprintf scanf sscanf "
+             "fscanf setlocale getenv signal mtx_init mtx_lock thrd_create cnd_init tss_create "
+             "xQueueCreate xSemaphoreCreateBinary xSemaphoreCreateMutex xTaskCreate xTimerCreate "
+             "xQueueGenericCreate xQueueCreateMutex xEventGroupCreate osThreadNew osMutexNew "
+             "osSemaphoreNew osMessageQueueNew".split())
 THREAD_T = {"thrd_t", "mtx_t", "cnd_t", "tss_t"}
 
 
@@ -204,8 +210,76 @@ class AstRules(object):
                 not _falls(body, s):
             self.add("could-be-noreturn", f.node, f.name, LIKELY)
         self.asm_mix(f)
+        self.unions(f)
+        self.unchecked(f)
         self.const_params(f)
         self.errno(body)
+
+    def unions(self, f):
+        """한 블록 안에서 마지막에 쓴 멤버와 다른 공용체 멤버를 읽는 곳."""
+        s = self.s
+        for b in [f.node.body] + [x for x in f.nodes if isinstance(x, A.Compound)]:
+            last = {}
+            for st in b.block_items or []:
+                refs = [x for x in walk(st) if isinstance(x, A.StructRef) and isinstance(x.name, A.ID)]
+                wr = []
+                for x in refs:
+                    t = s.ex(x.name).t
+                    t = t.to if x.type == "->" and t.k == "ptr" else t
+                    y = s.res.get(id(x.name))
+                    if t.k != "union" or y is None:
+                        continue
+                    p, c = self.up(x), x
+                    while isinstance(p, (A.ArrayRef, A.StructRef)) and p.name is c:
+                        c, p = p, self.up(p)
+                    if isinstance(p, A.Assignment) and p.lvalue is c:
+                        wr.append((id(y), x.field.name))
+                    elif isinstance(p, A.UnaryOp) and p.op == "&":
+                        last.pop(id(y), None)
+                    elif id(y) in last and last[id(y)] != x.field.name:
+                        self.add("union-unset-member", x, "%s에 쓰고 %s를 읽는다" % (
+                            last[id(y)], x.field.name), LIKELY)
+                if isinstance(st, (A.If, A.Switch) + LOOPS) and wr:
+                    for k, _ in wr:
+                        last.pop(k, None)
+                else:
+                    last.update(wr)
+
+    def unchecked(self, f):
+        """오류를 알리는 함수의 결과를 확인하기 전에 쓰는 곳."""
+        s = self.s
+        order = {id(x): i for i, x in enumerate(_order(f.node.body))}
+        for c in f.calls:
+            nm = c.name.name if isinstance(c.name, A.ID) else ""
+            if nm not in ERR_FN and not nm.startswith("HAL_"):
+                continue
+            p = self.up(c)
+            while isinstance(p, A.Cast):
+                p = self.up(p)
+            y = None
+            if isinstance(p, A.Decl):
+                y = next((z for z in f.locals if z.node is p), None)
+            elif isinstance(p, A.Assignment) and isinstance(p.lvalue, A.ID):
+                y = s.res.get(id(p.lvalue))
+            if y is None or y.t.k == "void":
+                continue
+            at = order.get(id(c), 0)
+            later = sorted((order[id(r)], r) for r in y.refs if order.get(id(r), 0) > at
+                           ) if len({order.get(id(r)) for r in y.refs}) == len(y.refs) else []
+            if not later:
+                if not any(order.get(id(r), 0) > at for r in y.refs):
+                    self.add("error-return-unchecked", c, "%s의 결과를 확인하지 않는다" % nm, LIKELY)
+                continue
+            q = self.up(later[0][1])
+            while isinstance(q, (A.Cast, A.UnaryOp, A.BinaryOp)) and not (
+                    isinstance(q, A.UnaryOp) and q.op == "*"):
+                if isinstance(q, A.BinaryOp) and q.op in ("==", "!=", "<", ">", "<=", ">=", "&&", "||") or \
+                        isinstance(q, A.UnaryOp) and q.op == "!":
+                    break
+                q = self.up(q)
+            if not isinstance(q, (A.BinaryOp, A.UnaryOp, A.If, A.While, A.TernaryOp, A.Return, A.Switch,
+                                  A.For, A.DoWhile)) or (isinstance(q, A.UnaryOp) and q.op == "*"):
+                self.add("error-return-unchecked", c, "%s의 결과를 확인하기 전에 쓴다" % nm, LIKELY)
 
     def blk(self, n):
         """가장 가까운 바깥 블록. switch의 절도 블록으로 본다."""
@@ -745,7 +819,7 @@ class AstRules(object):
             if y.kind == "typedef":
                 self.qualfunc(n, y)
                 self.sizedname(n, y)
-            if y.kind == "var" and y.t.k == "func":
+            if y.kind == "func":
                 self.qualfunc(n, y)
             if _has(n, "restrict"):
                 self.add("restrict-used", n, y.name)

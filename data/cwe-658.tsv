@@ -1,0 +1,108 @@
+# CWE-658(C 언어 약점 목록, CWE 5.1)의 항목별 점검 방법.
+# CWE 번호와 이름: Copyright (c) 2006-2026, The MITRE Corporation. CWE is a trademark of The MITRE Corporation.
+# 이용 조건은 THIRD_PARTY.md를 본다.
+# 점검 방법: auto-partial=일부 형태를 자동으로 찾음, ai=AI 검토, human=사람 확인, rarely-applies=임베디드에 해당 적음
+cwe	name	how	checks
+14	Compiler Removal of Code to Clear Buffers	ai	
+119	Improper Restriction of Operations within the Bounds of a Memory Buffer	auto-partial	pointer-out-of-bounds,string-bounds
+120	Buffer Copy without Checking Size of Input	auto-partial	unsafe-string-function
+121	Stack-based Buffer Overflow	auto-partial	pointer-out-of-bounds,unsafe-string-function
+122	Heap-based Buffer Overflow	auto-partial	string-bounds,pointer-out-of-bounds
+123	Write-what-where Condition	auto-partial	pointer-out-of-bounds
+124	Buffer Underwrite	auto-partial	pointer-out-of-bounds
+125	Out-of-bounds Read	auto-partial	pointer-out-of-bounds
+126	Buffer Over-read	auto-partial	pointer-out-of-bounds
+127	Buffer Under-read	auto-partial	pointer-out-of-bounds
+128	Wrap-around Error	auto-partial	composite-widening,constant-wrap
+129	Improper Validation of Array Index	auto-partial	external-input
+130	Improper Handling of Length Parameter Inconsistency	auto-partial	string-size-argument
+131	Incorrect Calculation of Buffer Size	auto-partial	string-size-argument,pointer-out-of-bounds
+134	Use of Externally-Controlled Format String	auto-partial	format-string-variable
+135	Incorrect Calculation of Multi-Byte String Length	ai	
+158	Improper Neutralization of Null Byte or NUL Character	ai	
+170	Improper Null Termination	auto-partial	string-bounds,unsafe-string-function
+188	Reliance on Data/Memory Layout	auto-partial	cast-object-pointer,union-used
+190	Integer Overflow or Wraparound	auto-partial	composite-widening,composite-mixed-width,composite-cast,constant-wrap
+191	Integer Underflow (Wrap or Wraparound)	auto-partial	constant-wrap,mixed-category
+192	Integer Coercion Error	auto-partial	assign-category,cast-category
+193	Off-by-one Error	auto-partial	pointer-out-of-bounds,for-loop-form
+194	Unexpected Sign Extension	auto-partial	assign-category,mixed-category
+195	Signed to Unsigned Conversion Error	auto-partial	assign-category,mixed-category
+196	Unsigned to Signed Conversion Error	auto-partial	mixed-category
+197	Numeric Truncation Error	auto-partial	assign-category
+242	Use of Inherently Dangerous Function	auto-partial	unsafe-string-function
+243	Creation of chroot Jail Without Changing Working Directory	rarely-applies	
+244	Improper Clearing of Heap Memory Before Release	ai	
+362	Concurrent Execution using Shared Resource with Improper Synchronization	auto-partial	data-race,isr-shared-not-volatile,isr-nonatomic-access
+364	Signal Handler Race Condition	auto-partial	isr-shared-not-volatile,isr-nonatomic-access
+366	Race Condition within a Thread	auto-partial	data-race,isr-nonatomic-access
+374	Passing Mutable Objects to an Untrusted Method	rarely-applies	
+375	Returning a Mutable Object to an Untrusted Caller	rarely-applies	
+401	Missing Release of Memory after Effective Lifetime	auto-partial	resource-leak
+403	Exposure of File Descriptor to Unintended Control Sphere	rarely-applies	
+415	Double Free	auto-partial	bad-free
+416	Use After Free	auto-partial	use-after-free
+457	Use of Uninitialized Variable	auto-partial	uninitialized-read
+460	Improper Cleanup on Thrown Exception	rarely-applies	
+462	Duplicate Key in Associative List (Alist)	rarely-applies	
+463	Deletion of Data Structure Sentinel	ai	
+464	Addition of Data Structure Sentinel	auto-partial	unsafe-string-function
+466	Return of Pointer Value Outside of Expected Range	auto-partial	stack-address-escape
+467	Use of sizeof() on a Pointer Type	auto-partial	sizeof-array-param,sizeof-pointer
+468	Incorrect Pointer Scaling	auto-partial	pointer-arithmetic
+469	Use of Pointer Subtraction to Determine Size	auto-partial	pointer-subtract
+474	Use of Function with Inconsistent Implementations	auto-partial	optional-library-ext,reserved-identifier
+476	NULL Pointer Dereference	auto-partial	undefined-behavior
+478	Missing Default Case in Multiple Condition Expression	auto-partial	switch-no-default
+479	Signal Handler Use of a Non-reentrant Function	auto-partial	isr-blocking-call
+480	Use of Incorrect Operator	auto-partial	assign-in-condition,compare-as-statement,operand-category
+481	Assigning instead of Comparing	auto-partial	assignment-as-value,assign-in-condition
+482	Comparing instead of Assigning	auto-partial	compare-as-statement
+483	Incorrect Block Delimitation	auto-partial	missing-braces,semicolon-body
+484	Omitted Break Statement in Switch	auto-partial	switch-fallthrough
+495	Private Data Structure Returned From A Public Method	auto-partial	pointer-could-be-const
+496	Public Data Assigned to Private Array-Typed Field	rarely-applies	
+558	Use of getlogin() in Multithreaded Application	rarely-applies	
+560	Use of umask() with chmod-style Argument	rarely-applies	
+562	Return of Stack Variable Address	auto-partial	stack-address-escape
+587	Assignment of a Fixed Address to a Pointer	auto-partial	cast-pointer-integer
+588	Attempt to Access Child of a Non-structure Pointer	auto-partial	cast-object-pointer
+590	Free of Memory not on the Heap	auto-partial	bad-free
+617	Reachable Assertion	auto-partial	use-of-assert-side-effect
+663	Use of a Non-reentrant Function in a Concurrent Context	auto-partial	isr-blocking-call
+676	Use of Potentially Dangerous Function	auto-partial	unsafe-string-function
+680	Integer Overflow to Buffer Overflow	auto-partial	composite-widening,string-size-argument
+681	Incorrect Conversion between Numeric Types	auto-partial	assign-category
+685	Function Call With Incorrect Number of Arguments	auto-partial	implicit-function,prototype-form
+688	Function Call With Incorrect Variable or Reference as Argument	auto-partial	declaration-mismatch,cast-object-pointer
+689	Permission Race Condition During Resource Copy	rarely-applies	
+690	Unchecked Return Value to NULL Pointer Dereference	auto-partial	undefined-behavior
+704	Incorrect Type Conversion or Cast	auto-partial	cast-category
+733	Compiler Optimization Removal or Modification of Security-critical Code	ai	
+761	Free of Pointer not at Start of Buffer	auto-partial	bad-free
+762	Mismatched Memory Management Routines	auto-partial	bad-free
+763	Release of Invalid Pointer or Reference	auto-partial	bad-free
+768	Incorrect Short Circuit Evaluation	auto-partial	logical-rhs-side-effect,use-of-assert-side-effect
+781	Improper Address Validation in IOCTL with METHOD_NEITHER I/O Control Code	rarely-applies	
+782	Exposed IOCTL with Insufficient Access Control	rarely-applies	
+783	Operator Precedence Logic Error	auto-partial	implicit-precedence
+785	Use of Path Manipulation Function without Maximum-sized Buffer	auto-partial	unsafe-string-function
+786	Access of Memory Location Before Start of Buffer	auto-partial	pointer-out-of-bounds
+787	Out-of-bounds Write	auto-partial	pointer-out-of-bounds,string-bounds
+788	Access of Memory Location After End of Buffer	auto-partial	pointer-out-of-bounds
+789	Memory Allocation with Excessive Size Value	auto-partial	heap-used
+805	Buffer Access with Incorrect Length Value	auto-partial	string-size-argument
+806	Buffer Access Using Size of Source Buffer	auto-partial	string-size-argument
+822	Untrusted Pointer Dereference	ai	
+823	Use of Out-of-range Pointer Offset	auto-partial	pointer-out-of-bounds
+824	Access of Uninitialized Pointer	auto-partial	uninitialized-read
+825	Expired Pointer Dereference	auto-partial	stack-address-escape
+828	Signal Handler with Functionality that is not Asynchronous-Safe	auto-partial	signal-used
+839	Numeric Range Comparison Without Minimum Check	auto-partial	mixed-category
+843	Access of Resource Using Incompatible Type	auto-partial	cast-function-pointer,cast-object-pointer
+910	Use of Expired File Descriptor	auto-partial	file-after-close
+911	Improper Update of Reference Count	ai	
+1325	Improperly Controlled Sequential Memory Allocation	auto-partial	heap-used
+1335	Incorrect Bitwise Shift of Integer	auto-partial	shift-range
+1341	Multiple Releases of Same Resource or Handle	auto-partial	bad-free,file-after-close
+1429	Missing Security-Relevant Feedback for Unexecuted Operations in Hardware Interface	human	

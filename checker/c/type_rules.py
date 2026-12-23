@@ -55,7 +55,8 @@ class TypeRules(object):
         s = self.s
         num = ("char", "enum", "signed", "unsigned", "float")
         for n in self.ns("ArrayRef"):
-            self.op1(n, n.subscript, ("bool", "char", "float"), "배열 첨자")
+            if not isinstance(n.name, A.Constant):
+                self.op1(n, n.subscript, ("bool", "char", "float"), "배열 첨자")
         for n in self.ns("UnaryOp"):
             o, c = n.op, n.expr
             if o == "+":
@@ -462,6 +463,14 @@ class TypeRules(object):
     # --- 호출 ---
     def calls(self):
         s = self.s
+        # newlib의 ctype 매크로는 sizeof(""[인자]) 꼴로 펼쳐진다.
+        for n in self.ns("ArrayRef"):
+            if isinstance(n.name, A.Constant) and n.name.value == '""':
+                r = self.raw(n)
+                w = [c for c in CTYPE if c + "(" in r.replace(" ", "")]
+                x = s.ex(n.subscript)
+                if w and x.v is None and (x.e.cat == "char" or (x.e.cat == "signed" and x.e.rank < 3)):
+                    self.add("ctype-argument", n, sorted(w)[-1])
         for n in self.ns("FuncCall"):
             nm = n.name.name if isinstance(n.name, A.ID) else ""
             a = n.args.exprs if n.args is not None else []

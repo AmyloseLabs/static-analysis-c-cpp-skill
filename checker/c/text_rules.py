@@ -101,7 +101,7 @@ def _comments(src, add):
             elif src.lines[c.line - 1].rstrip().endswith("\\"):
                 add("comment-line-splice", c)
         code = [x for x in body.split("\n")
-                if re.search(r"^[\s*]*(?:[A-Za-z_][\w\s*]*[\w\])]\s*(?:[-+*/|&^]|<<|>>)?=[^=].*;|"
+                if re.search(r"^[\s*]*(?:[A-Za-z_][\w\s*.>\[\]-]*?\s*(?:[-+*/|&^]|<<|>>)?=[^=].*;|"
                              r"[A-Za-z_][\w.>-]*\s*\(.*\)\s*;|(?:if|for|while|switch)\s*\(.*\)\s*\{?|"
                              r"(?:return|break|goto)\b.*;|#\s*(?:include|define|if)\b.*)\s*$", x)]
         if code and not c.text.startswith(("/**", "/*!", "///")):

@@ -69,13 +69,13 @@ sizeof-side-effect	H	ast	-	sizeof 안에 실행되지 않는 부작용이 있다
 logical-rhs-side-effect	M	ast	CWE-768	논리 연산(그리고·또는)의 오른쪽에 부작용이 있다	먼저 계산해 변수에 담는다
 increment-mixed	L	ast	-	증감 연산을 다른 부작용과 한 식에 썼다	문장을 나눈다
 init-list-side-effect	M	ast	-	초기화 목록에 부작용이 있다	초기화 전에 계산한다
-unsequenced-side-effect	H	ast,gcc	CWE-758	계산 순서가 정해지지 않은 곳에서 같은 값을 바꾸고 읽는다	문장을 나눈다
+unsequenced-side-effect	H	gcc	CWE-758	계산 순서가 정해지지 않은 곳에서 같은 값을 바꾸고 읽는다	문장을 나눈다
 implicit-precedence	L	text	CWE-783	우선순위가 다른 연산자를 괄호 없이 섞었다	괄호로 순서를 분명히 한다
 for-loop-form	M	ast	-	for 문의 세 부분이 단순한 형태가 아니다	카운터 하나로 정리하거나 while로 바꾼다
 float-loop-counter	H	type	CWE-1339	실수로 반복 횟수를 센다	정수 카운터를 쓴다
 invariant-condition	M	ast,gcc	CWE-570,CWE-571	조건의 결과가 항상 같다	조건을 고치거나 지운다
 condition-not-boolean	M	type	-	조건식이 참·거짓 형이 아니다	0이나 NULL과 비교한다
-unreachable-code	M	ast,flow	CWE-561	실행되지 않는 문장이 있다	지운다
+unreachable-code	M	ast	CWE-561	실행되지 않는 문장이 있다	지운다
 dead-code	M	ast,tidy	CWE-563	결과를 쓰지 않는 계산이나 대입이 있다	지운다
 unused-type	L	xtu	-	쓰지 않는 typedef가 있다	지운다
 unused-tag	L	xtu	-	쓰지 않는 구조체·공용체·열거형 이름이 있다	이름을 지운다
@@ -156,7 +156,7 @@ flexible-array	M	ast	-	구조체 끝에 크기 없는 배열이 있다	크기를
 variable-length-array	H	type,gcc	CWE-770	배열 크기가 실행 중에 정해진다	최대 크기의 고정 배열을 쓴다
 temporary-array	H	type	-	임시 객체의 배열을 포인터로 쓴다	변수에 담아 쓴다
 pointer-to-vla	M	type,gcc	-	가변 크기 배열의 포인터를 썼다	고정 크기로 바꾼다
-overlapping-copy	H	gcc,ast	-	겹치는 영역을 복사한다	memmove를 쓰거나 영역을 나눈다
+overlapping-copy	H	gcc	-	겹치는 영역을 복사한다	memmove를 쓰거나 영역을 나눈다
 union-used	L	ast	CWE-188	공용체를 썼다	구조체와 형 표시를 쓴다
 union-unset-member	M	flow	-	마지막에 쓴 것과 다른 공용체 멤버를 읽는다	쓴 멤버만 읽거나 memcpy를 쓴다
 recursion	H	xtu,gcc	CWE-674	함수가 직접 또는 돌아서 자신을 부른다	반복문으로 바꾼다
