@@ -104,13 +104,37 @@ def _comments(src, add):
                 if re.search(r"^[\s*]*(?:[A-Za-z_][\w\s*]*[\w\])]\s*(?:[-+*/|&^]|<<|>>)?=[^=].*;|"
                              r"[A-Za-z_][\w.>-]*\s*\(.*\)\s*;|(?:if|for|while|switch)\s*\(.*\)\s*\{?|"
                              r"(?:return|break|goto)\b.*;|#\s*(?:include|define|if)\b.*)\s*$", x)]
-        if code:
+        if code and not c.text.startswith(("/**", "/*!", "///")):
             add("commented-out-code", c, code[0].strip()[:60], REVIEW)
+
+
+def dead_ranges(src, active):
+    """이번 설정에서 꺼진 조건부 구간. active: 전처리 뒤에도 남은 줄."""
+    res, st = [], []
+
+    def close(a, b):
+        used = [t.line for t in src.toks if a < t.line < b] + \
+            [d[0].line for d in src.directives if a < d[0].line < b and len(d) > 1 and
+             d[1].text in ("define", "undef")]
+        if used and not any(x in active for x in range(a + 1, b)):
+            res.append((a, b))
+    for d in src.directives:
+        k = d[1].text if len(d) > 1 else ""
+        if k in ("if", "ifdef", "ifndef"):
+            st.append(d[0].line)
+        elif k in ("elif", "else", "endif") and st:
+            close(st[-1], d[0].line)
+            if k == "endif":
+                st.pop()
+            else:
+                st[-1] = d[0].line
+    return res
 
 
 def _directives(src, add, known):
     stack = []
-    first_code = src.toks[0].pos if src.toks else None
+    live = [t for t in src.toks if not any(a < t.line < b for a, b in src.dead)]
+    first_code = live[0].pos if live else None
     opened_c = [t.pos for i, t in enumerate(src.toks) if t.text == '"C"']
     values = {}
     for n, p, b in src.macros():
@@ -307,6 +331,9 @@ def _macros(src, add):
                 continue
             if nx == "*" and i + 2 < len(texts) and texts[i + 2] in (")", ",", "*"):
                 continue            # 형 이름
+            if pv == "*" and i > 1 and (texts[i - 2] in TYPE_WORDS or (
+                    body[i - 2].kind == "id" and nx in (")", ","))):
+                continue            # 선언의 포인터
             nk = body[i + 1].kind if i + 1 < len(body) else ""
             if nk == "id" and nx not in KEYWORDS:
                 continue            # 선언의 형 이름

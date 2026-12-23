@@ -53,7 +53,7 @@ def analyze(job, path, flags):
     """파일 하나를 분석한다. 별도 프로세스에서 실행된다."""
     sys.setrecursionlimit(20000)
     res = {"path": norm(path), "findings": [], "facts": None, "files": [], "lost": [], "notes": [],
-           "ok": False, "funcs": [], "ran": [], "cached": False}
+           "ok": False, "funcs": [], "ran": [], "cached": False, "active": {}}
     fl = flags if any(f.startswith("-std=") for f in flags) else flags + ["-std=c11"]
     fl = fl + ["-I", COMPAT]
     cwd = job.root
@@ -61,7 +61,7 @@ def analyze(job, path, flags):
         res["notes"].append("gcc가 없어 전처리 전 원본만 점검했다")
         res["files"] = [res["path"]]
         return res
-    c, pp, err = tools.run([job.gcc] + job.flags + fl + ["-E", path], 120, cwd=cwd)
+    c, pp, err = tools.run([job.gcc] + job.flags + fl + ["-E", "-dD", path], 120, cwd=cwd)
     if c is None or c != 0:
         m = re.search(r"(?:fatal )?error: (.*)", err)
         res["notes"].append("전처리 실패: " + (m.group(1) if m else err.strip()[:160]))
@@ -115,7 +115,7 @@ def is_sys(job, p):
 
 
 def _self(job, res, pp, seen, files):
-    from .c import ast_rules, front, lex, sema, text_rules, type_rules, xtu
+    from .c import ast_rules, front, sema, type_rules, xtu
     lines = {}
 
     def raw(f, n):
@@ -135,9 +135,12 @@ def _self(job, res, pp, seen, files):
     try:
         u = front.load(res["path"], pp, lambda p: is_sys(job, p) or p.startswith("<"), raw)
         s = sema.Sema(u, job.target)
-        srcs = [lex.Source(read(f), f) for f in files]
         type_rules.TypeRules(s, out).run()
-        ast_rules.AstRules(s, out, text_rules.macro_index(srcs)).run()
+        mac = {}
+        for nm, mf, ml in dict.fromkeys(u.defs):
+            mac.setdefault(nm[:63], []).append((nm, mf, ml))
+        ast_rules.AstRules(s, out, mac).run()
+        res["active"] = {k: sorted(v) for k, v in u.active.items()}
         res["facts"] = xtu.facts(s, job.target)
         for f in s.funcs:
             a = u.loc(f.node)
@@ -394,6 +397,13 @@ class Scan(object):
         texts, fs = {}, []
         for f in self.files:
             texts[f] = lex.Source(read(f), f)
+        act = {}
+        for u in self.units:
+            for k, v in u["active"].items():
+                act.setdefault(k.lower(), set()).update(v)
+        for f, t in texts.items():
+            if f.lower() in act:
+                t.dead = text_rules.dead_ranges(t, act[f.lower()])
         known = {}
         for s in texts.values():
             for m, p, _ in s.macros():
@@ -420,13 +430,18 @@ class Scan(object):
         for u in self.units:
             for f, a, b, n in u["funcs"]:
                 spans.setdefault(f.lower(), set()).add((a, b, n))
+        ok = []
         for f in fs:
-            if f.id in dis or f.id not in self.checks:
-                continue
             k = low.get(norm(f.file).lower())
-            if k is None:
+            if f.id in dis or f.id not in self.checks or k is None:
                 continue
             f.file = k
+            if any(a < f.line < b for a, b in self.texts[k].dead):
+                f.conf = REVIEW
+                f.msg = (f.msg + " (이번 설정에서는 꺼진 코드)").strip()
+            ok.append(f)
+        for f in self.collapse(ok):
+            k = f.file
             key = (f.id, k, f.line)
             o = by.get(key)
             if o is None:
@@ -465,6 +480,34 @@ class Scan(object):
             res.append(f)
         res.sort(key=lambda x: (RANK[x.conf], order[self.checks[x.id].severity], x.file, x.line))
         self.findings = res
+
+    def collapse(self, fs):
+        """매크로 본문의 문제를 쓰는 곳마다 되풀이하지 않고 정의한 곳에 한 번만 낸다."""
+        defs, uses, on = {}, {}, {}
+        for p, t in self.texts.items():
+            for n, _, body in t.macros():
+                if body and not any(a < n.line < b for a, b in t.dead):
+                    defs.setdefault(n.text, (p, n.line))
+        for p, t in self.texts.items():
+            for x in t.toks:
+                if x.kind == "id" and x.text in defs and not any(a < x.line < b for a, b in t.dead):
+                    uses.setdefault(x.text, set()).add((p, x.line))
+                    on.setdefault((p, x.line), set()).add(x.text)
+        grp = {}
+        for f in fs:
+            for m in on.get((f.file, f.line), ()):
+                grp.setdefault((m, f.id, f.msg), {})[(f.file, f.line)] = f
+        gone, new = set(), []
+        for (m, i, msg), at in sorted(grp.items(), key=lambda x: -len(x[1])):
+            left = {k: f for k, f in at.items() if id(f) not in gone}
+            if len(left) >= 3 and len(at) >= 0.7 * len(uses[m]):
+                f = next(iter(left.values()))
+                p, l = defs[m]
+                g = Finding(i, p, l, ("매크로 %s를 펼친 %d곳에서 나온다. " % (m, len(left)) + msg).strip(),
+                            f.conf, 0, f.tool, f.cwe)
+                new.append(g)
+                gone.update(id(x) for x in left.values())
+        return [f for f in fs if id(f) not in gone] + new
 
     def allow(self, f, lines):
         for i in (f.line - 1, f.line - 2):

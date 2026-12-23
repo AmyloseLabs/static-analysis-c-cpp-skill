@@ -65,6 +65,9 @@ class Unit(object):
         self.error = None
         self.asm_funcs = set()
         self.label_addr = set()
+        self.asm_ids = set()    # 어셈블리 안에서 쓴 이름
+        self.defs = []          # 이번 설정에서 실제로 정의된 매크로 (이름, 파일, 줄)
+        self.active = {}        # 파일 -> 전처리 뒤에도 남은 줄
         self.text = ""
 
     def loc(self, node_or_line, depth=0):
@@ -109,10 +112,16 @@ def load(path, pp_text, is_system, raw_line=None):
         s = raw.lstrip()
         u.map.append((cur, line, sysf))
         if s.startswith("#"):
-            if s.startswith("#pragma") and not sysf:
-                u.pragmas.append((cur, line, s[7:].strip()))
+            if not sysf:
+                if s.startswith("#pragma"):
+                    u.pragmas.append((cur, line, s[7:].strip()))
+                elif s.startswith("#define "):
+                    u.defs.append((re.split(r"[ (]", s[8:], maxsplit=1)[0], cur, line))
+                u.active.setdefault(cur, set()).add(line)
             out.append("")
         else:
+            if sysf != 1 and s:
+                u.active.setdefault(cur, set()).add(line)
             out.append(raw)
         line += 1
     # 앞에 붙이는 선언은 0번째 줄에 넣어 줄 번호를 유지한다.
@@ -202,6 +211,9 @@ def _sanitize(text, u):
         if n and word:
             u.attrs.setdefault(n, set()).add(word)
 
+    def asm(i, j):
+        u.asm_ids.update(t[0] for t in ts[i:j + 1] if re.match(r"[A-Za-z_]", t[0]))
+
     n = len(ts)
     for i in range(n):
         if i < skip_to:
@@ -254,11 +266,13 @@ def _sanitize(text, u):
                 if prev == ")":     # f() asm("이름") 형태의 선언
                     stmt = e + 1 < n and ts[e + 1][0] == ";" and _in_body(ts, i)
                 note(i, "asm")
+                asm(j, e)
                 edits.append((a, ts[e][2], "((void)0)" if stmt else ""))
                 skip_to = e + 1
             elif j < n and ts[j][0] == "{":
                 e = _pair(ts, j)
                 note(i, "asm")
+                asm(j, e)
                 edits.append((a, ts[e][2], ";"))
                 skip_to = e + 1
             else:                   # Keil의 어셈블리 함수

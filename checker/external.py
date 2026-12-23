@@ -2,7 +2,7 @@
 import os
 import re
 
-from .common import LIKELY, REVIEW, SURE, Finding
+from .common import LIKELY, SURE, Finding
 from .tools import run
 
 GCC = {}
@@ -97,7 +97,6 @@ TIDY = {
     "bugprone-redundant-branch-condition": ("invariant-condition", SURE),
     "bugprone-signed-char-misuse": ("assign-category", LIKELY),
     "bugprone-too-small-loop-variable": ("mixed-category", LIKELY),
-    "bugprone-branch-clone": ("dead-code", REVIEW),
     "bugprone-misleading-setter-of-reference": None,
     "misc-redundant-expression": ("invariant-condition", LIKELY),
     "clang-analyzer-core.uninitialized.Assign": ("uninitialized-read", SURE),
@@ -106,7 +105,7 @@ TIDY = {
     "clang-analyzer-core.uninitialized.UndefReturn": ("uninitialized-read", SURE),
     "clang-analyzer-core.UndefinedBinaryOperatorResult": ("uninitialized-read", SURE),
     "clang-analyzer-core.CallAndMessage": ("uninitialized-read", SURE),
-    "clang-analyzer-core.NullDereference": ("undefined-behavior", SURE),
+    "clang-analyzer-core.NullDereference": ("undefined-behavior", LIKELY),
     "clang-analyzer-core.NonNullParamChecker": ("undefined-behavior", SURE),
     "clang-analyzer-core.DivideZero": ("undefined-behavior", SURE),
     "clang-analyzer-core.BitwiseShift": ("shift-range", SURE),

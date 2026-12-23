@@ -57,6 +57,7 @@ class Source(object):
         for m in re.finditer("\n", self.raw):
             self._ls.append(m.end())
         self.toks, self.comments, self.directives = [], [], []
+        self.dead = []          # 꺼진 조건부 구간
         self._scan()
 
     def where(self, pos):

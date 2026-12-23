@@ -179,7 +179,7 @@ class TypeRules(object):
             elif o == "-" and ca == "char" and cb in ("signed", "unsigned"):
                 pass
             else:
-                self.add("mixed-category", n, "%s와 %s" % (CAT_KO[ca], CAT_KO[cb]))
+                self.add("mixed-category", n, "%s / %s" % (CAT_KO[ca], CAT_KO[cb]))
         elif ca == "enum" and a.e.name != b.e.name:
             self.add("mixed-category", n, "서로 다른 열거형")
         for p, q in ((a, b), (b, a)):
@@ -192,8 +192,10 @@ class TypeRules(object):
         """(받는 자료형, 값 노드, 설명)"""
         s = self.s
         for n in self.ns("Assignment"):
-            yield s.ex(n.lvalue).t if n.op in ("=",) or n.op[:-1] not in ("<<", ">>") else None, \
-                n.rvalue, "대입", n
+            t = s.ex(n.lvalue).t
+            if n.op != "=" and (n.op[:-1] in ("<<", ">>") or s.decay(t).k == "ptr"):
+                continue
+            yield t, n.rvalue, "대입", n
         for n in self.ns("FuncCall"):
             t = s.ex(n.name).t
             t = t.to if t.k == "ptr" else t
@@ -225,6 +227,8 @@ class TypeRules(object):
                 continue
             x = s.ex(v)
             tc, vc = t.cat, x.e.cat
+            if isinstance(at, A.InitList) and len(at.exprs) == 1 and _zero(v):
+                continue            # 전체를 0으로 채우는 {0}
             if tc and vc:
                 ok = False
                 if tc == vc == "float" and x.e.cplx != t.cplx:
@@ -247,8 +251,7 @@ class TypeRules(object):
             d = s.decay(t)
             if d.k == "ptr":
                 if _zero(v) and what != "case":
-                    if not (isinstance(at, A.InitList) and len(at.exprs) == 1):
-                        self.add("null-zero", v, "", SURE if what in ("대입", "초기화") else LIKELY)
+                    self.add("null-zero", v, "", SURE if what in ("대입", "초기화") else LIKELY)
                 elif d.to and d.to.k in ("char", "int") and "const" not in d.to.q and t.k == "ptr" and \
                         _literal(v):
                     self.add("string-literal-nonconst", v)

@@ -154,14 +154,14 @@ class AstRules(object):
         self.block(body, f)
         ps = {id(p) for p in f.params}
         for p in f.params:
-            if not p.refs and p.name and "unused" not in s.u.attrs.get(p.name, ()):
+            if not p.refs and p.name and p.name not in s.u.asm_ids and "unused" not in s.u.attrs.get(p.name, ()):
                 self.add("unused-parameter", p.node, p.name)
         for m in mods(body):
             y = s.res.get(id(m)) if isinstance(m, A.ID) else None
             if y is not None and id(y) in ps:
                 self.add("parameter-modified", m, y.name)
         for y in f.locals:
-            if y.sys:
+            if y.sys or y.name in s.u.asm_ids:
                 continue
             if not y.refs:
                 self.add("unused-object", y.node, y.name)
@@ -229,10 +229,8 @@ class AstRules(object):
         ls = self.asm_lines(f)
         st = [x for x in (f.node.body.block_items or []) if not isinstance(x, A.Return)]
         if ls and len(st) > len(ls):
-            self.out.append(Finding("inline-asm-mixed", fl, a, f.name, SURE))
             for l in sorted(ls):
-                if l != a:
-                    self.out.append(Finding("inline-asm-mixed", fl, l, f.name, SURE))
+                self.out.append(Finding("inline-asm-mixed", fl, l, "", SURE))
 
     def const_params(self, f):
         s = self.s
@@ -242,7 +240,8 @@ class AstRules(object):
                 continue
             if t.to.k == "void" and p.kind != "param":
                 continue
-            if not p.refs or f.isr:
+            if not p.refs or f.isr or p.name in s.u.asm_ids or all(
+                    isinstance(self.up(r), A.Cast) and s.ex(self.up(r)).t.k == "void" for r in p.refs):
                 continue
             if all(self.readonly(r, 0) for r in p.refs):
                 self.add("pointer-could-be-const", p.node, p.name,
@@ -645,7 +644,7 @@ class AstRules(object):
                 self.add("dead-code", n, "형변환한 결과를 쓰지 않는다")
         for f in s.funcs:
             for y in f.locals:
-                if y.sys or not y.refs or y.t.k in ("arr", "struct", "union") or "volatile" in y.t.q or \
+                if y.sys or not y.refs or y.name in s.u.asm_ids or y.t.k in ("arr", "struct", "union") or "volatile" in y.t.q or \
                         "static" in y.storage:
                     continue
                 w = [self.up(r) for r in y.refs]
