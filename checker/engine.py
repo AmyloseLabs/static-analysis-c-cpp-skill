@@ -95,7 +95,8 @@ def analyze(job, path, flags):
             pass
     _self(job, res, pp, seen, files)
     _tools(job, res, path, fl, cwd)
-    fatal = any(n.startswith("전처리 실패") for n in res["notes"])
+    # 시간 초과처럼 다시 하면 될 수 있는 실패는 저장하지 않는다.
+    fatal = any("전처리 실패" in n or "실행 실패" in n for n in res["notes"])
     if not fatal and job.use_cache:
         try:
             os.makedirs(job.cache, exist_ok=True)
