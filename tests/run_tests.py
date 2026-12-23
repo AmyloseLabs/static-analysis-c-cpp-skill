@@ -111,6 +111,18 @@ def main():
         if {x["line"] for x in r["findings"]} - set(range(10, 16)):
             bad.append("줄이 밀린 기존 지적을 새 지적으로 보았다: %s" % [
                 (x["check"], x["line"]) for x in r["findings"]])
+        if r["coverage"]["use-after-free"]["status"] == "점검함":
+            bad.append("--fast에서 하지 않은 실행 경로 분석을 점검함으로 표시했다")
+        with open(os.path.join(d, "t.c"), "w", encoding="utf-8") as f:
+            f.write("static int r = 010; /* c-check: allow octal-constant */\n")
+        cli("--save-baseline")
+        with open(os.path.join(d, ".c-check", "result.json"), encoding="utf-8") as f:
+            if not any(x["check"] == "octal-constant" for x in json.load(f)["findings"]):
+                bad.append("이유 없는 허용 주석을 받아들였다")
+        cli("--new")
+        with open(os.path.join(d, ".c-check", "result.json"), encoding="utf-8") as f:
+            if json.load(f)["findings"]:
+                bad.append("기준선에 있는 지적이 --new에 남았다")
         with open(os.path.join(d, "t.c"), "w", encoding="utf-8") as f:
             f.write('#include "none.h"\nint a;\n')
         if cli().returncode != 2:

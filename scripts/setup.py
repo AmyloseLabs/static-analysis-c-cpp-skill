@@ -89,12 +89,21 @@ def fetch(url, dst):
     raise OSError("내려받지 못했다: %s (%s). 회사 프록시나 방화벽에서 이 주소를 막는지 확인한다" % (url, first))
 
 
+def inside(x):
+    """tools 바로 아래의 폴더인지. 링크를 따라간 실제 위치로 확인한다."""
+    base = os.path.realpath(os.path.join(tools.home(), "tools"))
+    return os.path.normcase(os.path.dirname(os.path.realpath(os.path.join(tools.home(), x)))) == \
+        os.path.normcase(base)
+
+
 def record(add=None):
     p = os.path.join(tools.home(), "installed.json")
     d = []
     if os.path.isfile(p):
         with open(p, encoding="utf-8") as f:
             d = json.load(f)
+    # 목록 파일이 잘못되어도 설치 폴더 밖은 다루지 않는다.
+    d = [x for x in d if isinstance(x, str) and inside(x)]
     if add and add not in d:
         d.append(add)
         with open(p, "w", encoding="utf-8") as f:

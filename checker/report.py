@@ -136,7 +136,7 @@ def markdown(s, rs, cov, pack, edition):
     o += ["## 점검 현황", "", "| 상태 | 점검 수 |", "|---|---|"]
     cc = collections.Counter(a for a, _ in cov.values())
     o += ["| %s | %d |" % x for x in cc.most_common()] + [""]
-    for st in ("점검 안 함", "AI 검토 필요", "일부 점검, AI 검토 필요", "사람 확인 필요"):
+    for st in ("점검 안 함", "일부 도구로만 점검", "AI 검토 필요", "일부 점검, AI 검토 필요", "사람 확인 필요"):
         v = [i for i, (a, _) in cov.items() if a == st]
         if v:
             o += ["- **%s**: %s" % (st, ", ".join(v))]

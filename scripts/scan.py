@@ -112,7 +112,7 @@ def main(argv=None):
         with open(bl, "w", encoding="utf-8") as f:
             json.dump({"fingerprints": sorted(f.fp for f in s.findings)}, f, indent=1)
     if a.new:
-        s.findings = [f for f in s.findings if f.state != "old"]
+        s.findings = [f for f in s.findings if f.fp not in old]
     meta = {"edition": ed if pack else "", "rulepack": bool(pack), "fast": a.fast, "whole": s.whole,
             "date": time.strftime("%Y-%m-%d %H:%M:%S"), "seconds": round(time.time() - t0, 1)}
     rs = report.save(s, out, pack if pack else None, ed, meta)

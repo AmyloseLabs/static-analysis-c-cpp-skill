@@ -145,6 +145,10 @@ def parse(text, cwd, files):
         yield p, int(m.group(2)), int(m.group(3) or 0), m.group(4), body, name, cwe
 
 
+# gcc 실행 경로 분석이 필요한 점검
+PATH_IDS = {h[0] for k, h in GCC.items() if k.startswith("analyzer")}
+
+
 def gcc(exe, src, flags, cwd, analyzer, pre=False, timeout=180):
     """(지적 목록, 실패 설명 목록)"""
     out, bad = [], []

@@ -24,8 +24,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <받은 폴더>\scripts\setu
 
 | 종료 코드 | 뜻 |
 |---|---|
-| 0 | 필수 도구가 모두 있다. 4단계로 간다 |
-| 3 | 없는 도구가 있다. 3단계로 간다 |
+| 0 | 필수 도구가 모두 있다. clang-tidy가 `없음`이면 3단계로, 아니면 4단계로 간다 |
+| 3 | 필수 도구가 없다. 3단계로 간다 |
 
 ## 3. 없는 도구 설치
 
@@ -66,7 +66,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <받은 폴더>\scripts\setu
 powershell -NoProfile -ExecutionPolicy Bypass -File <받은 폴더>\scripts\setup.ps1 verify
 ```
 
-결함을 넣은 예제를 실제로 점검한다. 모든 줄이 `정상`이어야 한다.
+결함을 넣은 예제를 실제로 점검한다. 모든 줄이 `정상`이어야 한다. `없음: clang-tidy (권장 항목)`은 clang-tidy 없이 나머지가 정상이라는 뜻이다. `실패`가 있으면 종료 코드가 2이며, 원인을 해결하기 전에는 설치가 끝났다고 말하지 않는다.
 
 그다음 VS Code에서 **새 채팅**을 열고 `/`를 입력해 `static-analysis-c-cpp-skill`이 보이는지 확인한다. VS Code 1.109.3 이상이 필요하다. 보이지 않으면:
 

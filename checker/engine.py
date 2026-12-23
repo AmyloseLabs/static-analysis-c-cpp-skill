@@ -540,11 +540,17 @@ class Scan(object):
                 elif m == "tidy" and "tidy" in full:
                     by.append("clang-tidy")
             by = list(dict.fromkeys(by))
+            # 이 점검에 쓰는 도구 중 실행되지 않은 것. gcc는 실행 경로 분석을 따로 본다.
+            lack = [n for m, n in (("gcc", "gcc"), ("tidy", "clang-tidy")) if m in c.method and m not in full]
+            if "gcc" in c.method and "gcc" in full and "analyzer" not in full and i in external.PATH_IDS:
+                lack.append("gcc 실행 경로 분석")
             need = [x for x in ("ai", "human") if x in c.method]
             if i in self.cfg.get("disable", []):
                 st = "끔"
             elif by and "ai" in need:
                 st = "일부 점검, AI 검토 필요"
+            elif by and lack:
+                st = "일부 도구로만 점검"
             elif by:
                 st = "점검함"
             elif "ai" in need:
