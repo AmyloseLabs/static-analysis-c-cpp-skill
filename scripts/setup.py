@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -90,10 +91,13 @@ def fetch(url, dst):
 
 
 def inside(x):
-    """tools 바로 아래의 폴더인지. 링크를 따라간 실제 위치로 확인한다."""
-    base = os.path.realpath(os.path.join(tools.home(), "tools"))
-    return os.path.normcase(os.path.dirname(os.path.realpath(os.path.join(tools.home(), x)))) == \
-        os.path.normcase(base)
+    """tools 바로 아래의 실제 폴더 이름만 받는다. 절대 경로, .., 링크는 받지 않는다."""
+    p = x.replace("/", "\\").split("\\")
+    if len(p) != 2 or p[0] != "tools" or not re.match(r"^[A-Za-z0-9][\w.+-]*$", p[1]) or p[1].endswith("."):
+        return False
+    q = os.path.join(tools.home(), "tools")
+    return os.path.normcase(os.path.realpath(os.path.join(q, p[1]))) == \
+        os.path.normcase(os.path.join(os.path.realpath(q), p[1]))
 
 
 def record(add=None):

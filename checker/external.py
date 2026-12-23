@@ -152,6 +152,8 @@ PATH_IDS = {h[0] for k, h in GCC.items() if k.startswith("analyzer")}
 def gcc(exe, src, flags, cwd, analyzer, pre=False, timeout=180):
     """(지적 목록, 실패 설명 목록)"""
     out, bad = [], []
+    # 프로젝트의 경고 억제·오류 전환 옵션이 점검 결과를 바꾸지 않게 한다.
+    flags = [f for f in flags if f != "-w" and not f.startswith(("-Werror", "-Wno-", "-pedantic-errors"))]
     base = [exe] + ([] if pre else flags) + (
         [f for f in flags if f.startswith(("-m", "-std", "-f"))] if pre else []) + \
         ["-fno-diagnostics-show-caret", "-fdiagnostics-color=never"]

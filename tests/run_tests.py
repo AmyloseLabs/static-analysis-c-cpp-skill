@@ -11,7 +11,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.dont_write_bytecode = True
-from checker import common, engine, tools  # noqa: E402
+from checker import common, engine, external, tools  # noqa: E402
 
 
 def cases():
@@ -113,6 +113,18 @@ def main():
                 (x["check"], x["line"]) for x in r["findings"]])
         if r["coverage"]["use-after-free"]["status"] == "점검함":
             bad.append("--fast에서 하지 않은 실행 경로 분석을 점검함으로 표시했다")
+        weak = [i for i in external.PATH_IDS if r["coverage"][i]["status"] == "점검함"]
+        if weak:
+            bad.append("--fast에서 점검함으로 표시했다: " + ", ".join(sorted(weak)))
+        a, b = os.path.join(d, "tools", "gcc-1"), os.path.join(d, "victim")
+        os.makedirs(a)
+        os.makedirs(b)
+        with open(os.path.join(d, "installed.json"), "w", encoding="utf-8") as f:
+            json.dump([b, "tools", "tools/../victim", "victim", "tools/..", "tools/gcc-1", 3], f)
+        subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "setup.py"), "uninstall", "--yes"],
+                       stdout=subprocess.PIPE, env=dict(os.environ, C_CHECK_HOME=d))
+        if os.path.isdir(a) or not os.path.isdir(b):
+            bad.append("제거 범위가 잘못되었다")
         with open(os.path.join(d, "t.c"), "w", encoding="utf-8") as f:
             f.write("static int r = 010; /* c-check: allow octal-constant */\n")
         cli("--save-baseline")
