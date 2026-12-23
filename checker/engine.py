@@ -200,6 +200,8 @@ def _tools(job, res, path, fl, cwd):
         # 자체 자료형 점검이 끝난 파일에서는 gcc의 변환 경고를 겹쳐 내지 않는다.
         if x.id in external.NOISY and x.tool.startswith("gcc") and res["ok"] and not res["lost"]:
             continue
+        if job.vendor != "gcc" and x.id == "implicit-function" and re.search(r"['\u2018]__", x.msg):
+            continue                # Keil·IAR의 내장 함수
         if not is_sys(job, x.file):
             res["findings"].append(x)
     res["notes"] += bad
