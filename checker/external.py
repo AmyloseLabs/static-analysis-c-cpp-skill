@@ -167,7 +167,10 @@ def gcc(exe, src, flags, cwd, analyzer, pre=False, timeout=180):
             bad.append("%s 실행 실패: %s" % (nm, e[:120]))
             continue
         err = False
-        for p, l, col, kind, msg, opt, cwe in parse(e, cwd, None):
+        ds = list(parse(e, cwd, None))
+        if c != 0 and not any("error" in d[3] for d in ds):
+            bad.append("%s 실행 실패: 종료 코드 %d %s" % (nm, c, e.strip()[-120:]))
+        for p, l, col, kind, msg, opt, cwe in ds:
             if "error" in kind and not opt:
                 if not err:
                     bad.append("%s: %s:%d: %s" % (nm, os.path.basename(p), l, msg[:120]))
@@ -203,7 +206,10 @@ def tidy(exe, src, flags, sysinc, cwd, checks, triple, timeout=240):
     if c is None:
         return [], ["clang-tidy 실행 실패: " + e[:120]]
     out, bad = [], []
-    for p, l, col, kind, msg, name, cwe in parse(o, cwd, None):
+    ds = list(parse(o, cwd, None))
+    if c != 0 and not any("error" in d[3] for d in ds):
+        bad.append("clang-tidy 실행 실패: 종료 코드 %d %s" % (c, e.strip()[-120:]))
+    for p, l, col, kind, msg, name, cwe in ds:
         if name.startswith("clang-diagnostic") or "error" in kind:
             if not bad:
                 bad.append("clang-tidy: %s:%d: %s" % (os.path.basename(p), l, msg[:120]))

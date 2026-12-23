@@ -26,6 +26,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <받은 폴더>\scripts\setu
 |---|---|
 | 0 | 필수 도구가 모두 있다. clang-tidy가 `없음`이면 3단계로, 아니면 4단계로 간다 |
 | 3 | 필수 도구가 없다. 3단계로 간다 |
+| 1, 2 | 오류가 났다. 메시지를 보고 원인을 해결한 뒤 다시 실행한다 |
 
 ## 3. 없는 도구 설치
 
