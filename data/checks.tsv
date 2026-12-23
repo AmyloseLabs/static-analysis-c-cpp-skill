@@ -184,7 +184,7 @@ format-string-variable	H	ast,gcc	CWE-134	형식 문자열이 상수가 아니다
 ctype-argument	H	type	-	ctype 함수에 음수가 될 수 있는 값을 준다	unsigned char로 바꿔 준다
 memcmp-string	M	type	-	문자열을 memcmp로 비교한다	strcmp나 strncmp를 쓴다
 memcpy-type-mismatch	M	type	-	형이 다른 두 포인터로 메모리를 복사하거나 비교한다	같은 형으로 맞춘다
-memcmp-type	M	type	-	구조체나 실수를 memcmp로 비교한다	멤버별로 비교한다
+memcmp-type	M	type	-	memcmp로 비교하기에 맞지 않는 형이다	구조체는 멤버별로, 문자열은 strncmp로 비교한다
 string-bounds	H	gcc,tidy	CWE-119,CWE-787,CWE-122	문자열 함수가 범위를 벗어난다	크기를 확인한다
 string-size-argument	H	gcc,tidy	CWE-805,CWE-806,CWE-130	메모리 함수의 크기 인자가 범위를 벗어난다	버퍼 크기로 제한한다
 const-library-pointer	M	type	-	라이브러리가 준 문자열을 바꿀 수 있는 포인터로 받는다	const char 포인터로 받는다

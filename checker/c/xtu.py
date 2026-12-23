@@ -162,6 +162,7 @@ def facts(s, target):
             x = s.u.loc(n)
             acc.append({"n": y.name, "key": (y.name,) if y.linkage == "ext" else (y.name,) + tuple(y.loc),
                         "loc": y.loc, "def": y.isdef, "at": x, "w": _write(s, n), "vol": vol,
+                        "pvol": bool(fl) and any("volatile" in z[0].q for z in fl.values()),
                         "atomic": "_Atomic" in t.q, "const": "const" in t.q, "ptr": y.t.k == "ptr",
                         "big": t.k in ("int", "float", "ptr") and t.bits > target.ptr, "bits": t.bits})
         funcs.append({"n": f.name, "static": f.static, "isr": f.isr, "calls": calls, "acc": acc,
@@ -400,8 +401,9 @@ def _isr(g, where, add, names):
         if not iw and not any(x["w"] for _, x in a["main"]):
             continue
         if not y["vol"]:
-            add("isr-shared-not-volatile", y, "%s: 인터럽트 쪽 %s와 %s에서 함께 쓴다" % (
-                y["n"], a["isr"][0][0]["n"], a["main"][0][0]["n"]), LIKELY if y["ptr"] else SURE)
+            add("isr-shared-not-volatile", y, "%s: 인터럽트 쪽 %s와 %s에서 함께 쓴다%s" % (
+                y["n"], a["isr"][0][0]["n"], a["main"][0][0]["n"],
+                "; 일부 멤버에만 volatile이 있다" if y["pvol"] else ""), LIKELY if y["ptr"] or y["pvol"] else SURE)
         for f, x in a["main"]:
             if f["locked"] or x["at"][2] or x["atomic"]:
                 continue
