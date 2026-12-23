@@ -1,0 +1,6 @@
+.aitemp/
+__pycache__/
+*.pyc
+# 비공개 대응표와 점검 결과는 올리지 않는다
+rulepack/
+.c-check/
