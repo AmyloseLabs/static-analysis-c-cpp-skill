@@ -234,7 +234,7 @@ def main():
     if a.cmd == "uninstall":
         d = record()
         own = os.path.join("tools", catalog()["python"]["dir"])
-        if os.path.isdir(os.path.join(tools.home(), own)) and own not in d:
+        if os.path.isdir(os.path.join(tools.home(), own)) and inside(own) and own not in d:
             d.append(own)
         if not d:
             print("이 도구가 설치한 것이 없다")
