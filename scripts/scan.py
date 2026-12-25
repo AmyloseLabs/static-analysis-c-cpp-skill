@@ -46,6 +46,8 @@ def main(argv=None):
     ap.add_argument("--fast", action="store_true", help="실행 경로 분석을 빼고 빠르게")
     ap.add_argument("--new", action="store_true", help="기준선 이후 새로 생긴 지적만")
     ap.add_argument("--save-baseline", action="store_true", help="지금 결과를 기준선으로 저장")
+    ap.add_argument("--record", action="store_true", help="전체 점검 결과를 이력으로 저장(trend.py로 비교)")
+    ap.add_argument("--history", help="이력 폴더(기본: .c-check/history)")
     ap.add_argument("--only", help="점검 ID(쉼표로 구분)")
     ap.add_argument("--rulepack", help="번호 대응표 폴더")
     ap.add_argument("--out", help="결과 폴더(기본: .c-check)")
@@ -59,12 +61,16 @@ def main(argv=None):
             s.reconfigure(encoding="utf-8", errors="replace")
         except AttributeError:
             pass
-    from checker import engine, report
+    from checker import engine, history, report
     from checker.common import CONF_KO, SURE
+    if a.record and (a.paths or a.changed or a.fast or a.only or a.new):
+        print("오류: 이력은 옵션 없는 전체 점검에서만 저장한다(--fast, --changed, --only, --new, 파일 지정은 쓸 수 없다).")
+        return 2
     t0 = time.time()
     root = os.path.abspath(a.root)
     try:
         cfg = engine.load_config(root, a.config)
+        history.gate_config(cfg)
         paths = a.paths
         if a.changed:
             paths = changed(root)
@@ -138,6 +144,11 @@ def main(argv=None):
     for x in list(dict.fromkeys(s.notes))[:8]:
         print("참고: " + x)
     print("결과: " + os.path.join(out, "report.md"))
+    if a.record and s.complete:
+        print("이력: " + history.save(s, os.path.abspath(a.history) if a.history else os.path.join(
+            root, ".c-check", "history"), ed if pack else "", {"include": a.include, "define": a.define, "build": a.build}))
+    elif a.record:
+        print("이력을 저장하지 않았다: 끝까지 분석하지 못했다.")
     if not s.complete:
         return 2
     return 1 if any(r["status"] == SURE for r in rs) else 0

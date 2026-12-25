@@ -571,6 +571,7 @@ def project(sources, whole=True, others=()):
         # 매크로가 늘거나 줄어도 같은 지적으로 보이도록 파일의 첫 지시문에 붙인다.
         out.append(Finding("unused-macro", p, v[0][0].directives[0][0].line,
                            "쓰지 않는 매크로 %d개 (전체 %d개). 이름은 unused-macros.csv에 있다" % (len(v), total[p]), SURE))
+        out[-1].n = len(v)
         listed += [(p, n.line, n.text) for _, n in v]
     return out, listed, skipped
 

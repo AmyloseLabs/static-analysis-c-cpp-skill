@@ -31,7 +31,7 @@ def load_checks():
 
 class Finding(object):
     __slots__ = ("id", "file", "line", "col", "msg", "conf", "tool", "func", "fp", "state",
-                 "cwe", "text", "trace")
+                 "cwe", "text", "trace", "n")
 
     def __init__(self, id, file, line, msg="", conf=SURE, col=0, tool="self", cwe=None, trace=None):
         self.id, self.file, self.line, self.col = id, file, line, col
@@ -39,6 +39,7 @@ class Finding(object):
         self.cwe = cwe or []
         self.func = self.fp = self.state = self.text = ""
         self.trace = trace or []
+        self.n = 1              # 묶기 전의 개수
 
 
 class Target(object):

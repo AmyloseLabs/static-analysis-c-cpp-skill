@@ -32,6 +32,7 @@
 | `bool_types` | 참·거짓으로 쓰는 typedef 이름. `bool`, `bool_t`, `boolean`, `BOOL`은 이미 안다 |
 | `disable` | 끌 점검 ID. 사용자가 정한 것만 적는다. 보고서에 "끔"으로 남는다 |
 | `rulepack` | 번호 대응표 폴더 |
+| `gate` | 유료 도구로 넘길 기준. `{"likely_reduction": 80}`은 "의심"이 처음보다 80% 줄어야 한다는 뜻이다 |
 
 ## 값을 알아내는 방법
 
@@ -51,6 +52,39 @@
 - SYS/BIOS의 헤더 경로는 빌드할 때 만들어지는 `compiler.opt`에서 읽는다. 없으면 CCS에서 한 번 빌드하거나 `include`, `define`에 적는다.
 - `Hwi_create`, `Interrupt_register`, `PieVectTable`에 등록한 함수와 `.cfg`의 `Hwi.create`에 적은 함수는 인터럽트로 본다. 다른 방법으로 등록하면 `isr`에 적는다.
 
+## 이력
+
+`scan.py --record`로 전체 점검 결과를 `.c-check/history/`에 저장하고 `trend.py`로 비교한다.
+
+- 끝까지 분석된 전체 점검만 저장한다. `--fast`, `--changed`, 파일 지정으로는 저장하지 않는다.
+- 이력에는 파일 이름, 줄 번호, 점검 ID, 허용 사유가 들어간다. 코드 내용과 PC 경로는 넣지 않는다.
+- **스킬 버전, 도구 버전, 점검 설정이 다르면 건수를 비교하지 않는다.** 규칙이 바뀌어 생긴 차이를 코드가 좋아진 것으로 잘못 볼 수 있기 때문이다. 스킬을 갱신했으면 비교할 이전 커밋을 다시 점검해 저장한다.
+
+  ```
+  git worktree add ..\old <이전 커밋>
+  python <skill>\scripts\scan.py --root ..\old --config .c-check.json --record --history .c-check\history
+  git worktree remove --force ..\old
+  ```
+
+  이력은 저장한 순서가 아니라 커밋한 시각 순서로 정렬한다. 커밋하지 않은 변경이 있으면 저장한 시각을 쓴다.
+- 지적이 있는 줄의 내용을 바꾸면 이전 지적은 "고침", 바뀐 줄의 지적은 "새로 생김"으로 나온다.
+
+### 전환 판정
+
+| 조건 | 기준 |
+|---|---|
+| 위반 | 0건. 남기려면 허용 사유를 적는다 |
+| 의심 | 처음보다 `likely_reduction`% 이상 줄거나, 남은 것이 모두 근거 있는 오탐으로 판정됨(`.c-check/review.json`) |
+| 분석 | 끝까지 됨. 이력을 남긴 뒤 코드나 스킬이 바뀌지 않음 |
+
+`exclude`나 `disable`로 빠진 의심은 줄어든 것으로 세지 않는다. 80%는 측정으로 정한 값이 아니라 시작값이다. 유료 도구의 결과를 얻으면 놓친 규칙을 보고 다시 정한다.
+
 ## 저장소에 넣을 것
 
-`.c-check.json`은 저장소에 넣는다. `.c-check/` 폴더는 `.gitignore`에 추가한다. 팀이 기준선을 함께 쓰려면 `.c-check/baseline.json`만 넣는다.
+`.c-check.json`은 저장소에 넣는다. `.c-check/` 폴더는 `.gitignore`에 추가한다. 팀이 기준선이나 이력을 함께 쓰려면 `.gitignore`에 이렇게 적는다.
+
+```
+.c-check/*
+!.c-check/baseline.json
+!.c-check/history/
+```

@@ -47,6 +47,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <skill>\scripts\setup.ps1 ch
    | 바뀐 파일을 자세히 | `python <skill>\scripts\scan.py --changed` |
    | 전체 | `python <skill>\scripts\scan.py` |
    | 특정 파일 | `python <skill>\scripts\scan.py src\uart.c` |
+   | 전체를 점검하고 이력으로 저장 | `python <skill>\scripts\scan.py --record` |
    | 특정 점검만 | `--only mixed-category,assign-category` 추가 |
 
 2. **결과를 읽는다.** 화면에는 일부만 나온다. 전체는 `.c-check\report.md`(사람용)와 `.c-check\result.json`(도구용)에 있다. 많으면 파일이나 점검 ID별로 나눠 읽는다.
@@ -84,7 +85,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <skill>\scripts\setup.ps1 ch
 2. 위반을 모두 고치거나 허용 사유를 적는다.
 3. 의심과 검토 필요 항목을 판단한다.
 4. AI 검토를 한다.
-5. 남은 것과 **점검하지 못한 것**을 보고한다.
+5. `scan.py --record`로 저장하고 `python <skill>\scripts\trend.py`로 넘겨도 되는지 판정한다.
+6. 남은 것과 **점검하지 못한 것**을 보고한다.
+
+### 추이와 회귀
+
+`trend.py`는 고친 것, 허용한 것, 범위에서 뺀 것, 새로 생긴 것, **다시 생긴 것(회귀)** 을 나눠 보여 준다. 종료 코드는 0(전환 가능), 1(아직 아님), 2(판정 불가)다.
+
+- 판정을 통과시키려고 `exclude`, `disable`, `gate`를 바꾸거나 허용 주석을 늘리지 않는다. 사용자가 정한 것만 적는다.
+- "전환 가능"을 "표준을 지켰다"로 바꿔 말하지 않는다.
+- 스킬 버전이 바뀌어 비교하지 못하면 references/config.md의 "이력"을 따른다.
 
 ## 보고할 내용
 

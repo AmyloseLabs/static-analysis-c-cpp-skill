@@ -178,6 +178,8 @@ python scripts\scan.py --root C:\firmware          전체 점검
 python scripts\scan.py --changed --fast            바뀐 파일만 빠르게
 python scripts\scan.py --save-baseline             지금 상태를 기준선으로 저장
 python scripts\scan.py --new                       기준선 뒤에 새로 생긴 것만
+python scripts\scan.py --record                    전체 점검 결과를 이력으로 저장
+python scripts\trend.py                            추이를 보고 유료 도구로 넘길지 판정
 ```
 
 결과는 프로젝트의 `.c-check` 폴더에 저장됩니다: `report.md`(사람용), `result.csv`, `result.json`, `result.sarif`, `unused-macros.csv`(헤더의 쓰지 않는 매크로 목록).
@@ -189,6 +191,16 @@ python scripts\scan.py --new                       기준선 뒤에 새로 생�
 | 2 | **분석 실패.** 위반 없음으로 보면 안 됩니다 |
 
 빌드 서버에서는 종료 코드가 0이 아니면 실패로 처리하면 됩니다.
+
+## 언제 유료 도구로 넘기나
+
+점검할 때마다 `--record`로 이력을 남기면 `trend.py`가 줄어든 정도와 **다시 생긴 지적**을 보여 주고, 넘겨도 되는지 판정합니다.
+
+- **위반**은 0건이거나 허용 사유가 있어야 합니다.
+- **의심**은 처음보다 80% 이상 줄거나, 남은 것에 모두 근거 있는 판정이 있어야 합니다. 기준은 바꿀 수 있습니다.
+- 스킬 버전이나 설정이 다르면 비교하지 않습니다. 점검 대상에서 빼서 줄인 것은 줄어든 것으로 세지 않습니다.
+
+자세한 내용은 [이력과 전환 판정](references/config.md#이력)에 있습니다.
 
 ## 자주 묻는 질문
 

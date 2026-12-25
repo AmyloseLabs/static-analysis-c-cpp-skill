@@ -301,7 +301,8 @@ def load_config(root, path=None):
     with open(p, encoding="utf-8-sig") as f:
         c = json.load(f)
     known = {"edition", "gcc", "flags", "vendor", "include", "define", "sources", "exclude", "isr",
-             "entries", "build", "build_target", "ti_cgt", "ti_vars", "disable", "bool_types", "rulepack", "jobs"}
+             "entries", "build", "build_target", "ti_cgt", "ti_vars", "disable", "bool_types", "rulepack", "jobs",
+             "gate"}
     bad = sorted(set(c) - known - {k for k in c if k.startswith("//")})
     if bad:
         raise ValueError("설정 파일에 모르는 항목이 있다: " + ", ".join(bad))
@@ -606,6 +607,7 @@ class Scan(object):
             elif not o.msg:
                 o.msg = f.msg
             o.col = o.col or f.col
+            o.n = max(o.n, f.n)
         seen = {}
         self.allowed = []
         res = []
@@ -616,7 +618,9 @@ class Scan(object):
                 if a <= f.line <= b:
                     f.func = n
             rel = norm(os.path.relpath(f.file, self.root))
-            base = "|".join([f.id, rel, f.func, re.sub(r"\s+", "", f.text)])
+            # 허용 주석을 달아도 같은 지적으로 본다.
+            code = re.sub(r"/\*\s*c-check:.*?(\*/|$)|//\s*c-check:.*$", "", f.text)
+            base = "|".join([f.id, rel, f.func, re.sub(r"\s+", "", code)])
             i = seen[base] = seen.get(base, 0) + 1
             f.fp = hashlib.sha1((base + "|%d" % i).encode("utf-8")).hexdigest()[:16]
             f.cwe = f.cwe or self.checks[f.id].cwe
@@ -655,6 +659,7 @@ class Scan(object):
                 p, l = defs[m]
                 g = Finding(i, p, l, ("매크로 %s를 펼친 %d곳에서 나온다. " % (m, len(left)) + msg).strip(),
                             f.conf, 0, f.tool, f.cwe)
+                g.n = sum(x.n for x in left.values())
                 new.append(g)
                 gone.update(id(x) for x in left.values())
         return [f for f in fs if id(f) not in gone] + new
