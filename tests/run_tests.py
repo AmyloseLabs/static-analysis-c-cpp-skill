@@ -82,7 +82,23 @@ bool next_state(void)
     return state && g_flags[0];
 }
 """
-TAIL = """int32_t no_value(int32_t a);
+TAIL = """#define WIDTH(hi, lo) ((hi) - (lo) + 1)
+int32_t same_value(int32_t a);
+int32_t same_value(int32_t a)
+{
+    return a - a;
+}
+bool same_cond(int32_t a);
+bool same_cond(int32_t a)
+{
+    return a == a;
+}
+int32_t same_macro(int32_t a);
+int32_t same_macro(int32_t a)
+{
+    return WIDTH(a, a);
+}
+int32_t no_value(int32_t a);
 int32_t no_value(int32_t a)
 {
     int32_t r;
@@ -100,6 +116,16 @@ uint32_t app_ticks(void)
 }
 """
 VENDOR = {
+    "gcc": ("compile_commands.json", """[{"directory": ".", "file": "main.c", "arguments": ["gcc", "-mcpu=cortex-m4",
+"-mthumb", "-DFROM_PROJECT", "-Iinc", "-c", "main.c"]}]
+""", {}, """__attribute__((interrupt)) void timer_entry(void)
+{
+    ticks++;
+}
+static void __disable_interrupt(void)
+{
+}
+"""),
     "keil": ("p.uvprojx", KEIL, {}, """__packed struct frame { char kind; int32_t value; };
 __align(8) static uint8_t area[8];
 __irq void timer_entry(void)
@@ -123,7 +149,7 @@ __interrupt void timer_entry(void)
 
 
 def vendors(tmp, gcc):
-    """Keil과 IAR의 프로젝트 파일과 확장 문법을 읽는지 확인한다. 실제 컴파일러와 비교하지는 않는다."""
+    """gcc, Keil, IAR의 프로젝트 파일과 확장 문법을 읽는지 확인한다. 실제 컴파일러와 비교하지는 않는다."""
     bad = []
     for v, (name, proj, cfg, code) in VENDOR.items():
         d = os.path.join(tmp, v)
@@ -139,6 +165,12 @@ def vendors(tmp, gcc):
             bad.append("%s의 인터럽트 함수를 알아보지 못했다" % v)
         with open(os.path.join(d, "main.c"), encoding="utf-8") as f:
             line = f.read().split("\n").index("    return r;") + 1
+        got = {f.func: (f.id, f.conf) for f in s.findings if f.func.startswith("same_") and "redundant" in f.tool}
+        want = {"same_value": ("identical-operands", "likely"), "same_cond": ("invariant-condition", "sure")}
+        if v != "gcc":          # 변환한 코드에서는 매크로도 펼쳐져 보인다
+            want["same_macro"] = ("identical-operands", "review")
+        if s.tidy and got != want:
+            bad.append("%s에서 양쪽이 같은 식을 잘못 나눴다: %s" % (v, got))
         hit = [f.line for f in s.findings if f.id == "uninitialized-read" and "clang-tidy" in f.tool]
         if s.tidy and hit != [line]:
             bad.append("%s에서 clang-tidy가 찾은 위치가 틀렸다: %s, 실제 %d" % (v, hit, line))

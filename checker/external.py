@@ -2,7 +2,7 @@
 import os
 import re
 
-from .common import LIKELY, SURE, Finding
+from .common import LIKELY, REVIEW, SURE, Finding
 from .tools import run
 
 GCC = {}
@@ -218,6 +218,36 @@ def tidy_checks(exe):
     return [k for k in TIDY if TIDY[k] and k in have]
 
 
+def _line(text, p, l):
+    if p not in text:
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                text[p] = f.read().split("\n")
+        except OSError:
+            text[p] = []
+    return text[p][l - 1] if 0 < l <= len(text[p]) else ""
+
+
+def _operands(text, p, l, col):
+    """양쪽이 같은 연산자의 종류. 비교·논리는 cond, 나머지 계산은 value, 매크로 안이면 macro."""
+    s = _line(text, p, l)
+    if s.lstrip().startswith("#"):
+        return "macro"
+    m = re.match(r"==|!=|<=|>=|&&|\|\||<<|>>|[-+*/%&|^<>]", s[max(0, col - 1):])
+    if not m:
+        return "macro"
+    return "cond" if m.group() in ("==", "!=", "<=", ">=", "&&", "||", "<", ">") else "value"
+
+
+def _visible(text, where, l, col):
+    """변환한 줄의 연산자 주변이 원본 줄에도 그대로 있는가. 없으면 매크로에서 나온 것이다."""
+    if not 0 < l <= len(where):
+        return False
+    s = next((t for p, t in text.items() if p.endswith(".i")), [])
+    a = s[l - 1][max(0, col - 6):col + 5] if 0 < l <= len(s) else ""
+    return re.sub(r"\s", "", a) in re.sub(r"\s", "", _line(text, *where[l - 1]))
+
+
 def tidy(exe, src, flags, sysinc, cwd, checks, triple, timeout=240, where=None):
     """where: 변환한 파일을 줄 때, 그 파일의 줄 번호를 원래 (파일, 줄)로 바꾸는 목록."""
     if not checks:
@@ -234,8 +264,12 @@ def tidy(exe, src, flags, sysinc, cwd, checks, triple, timeout=240, where=None):
     ds = list(parse(o, cwd, None))
     if c != 0 and not any("error" in d[3] for d in ds):
         bad.append("clang-tidy 실행 실패: 종료 코드 %d %s" % (c, e.strip()[-120:]))
+    text = {}
     for p, l, col, kind, msg, name, cwe in ds:
+        same = _operands(text, p, l, col) if msg == "both sides of operator are equivalent" else ""
         if where is not None:
+            if same and same != "macro" and not _visible(text, where, l, col):
+                same = "macro"
             p, l = where[l - 1] if 0 < l <= len(where) else (p, l)
             col = 0
         if name.startswith("clang-diagnostic") or "error" in kind:
@@ -247,6 +281,8 @@ def tidy(exe, src, flags, sysinc, cwd, checks, triple, timeout=240, where=None):
             if not h:
                 continue
             i, conf = h
+            if same in ("value", "macro"):      # 조건이 아니라 계산이다
+                i, conf = "identical-operands", LIKELY if same == "value" else REVIEW
             if n == "clang-analyzer-unix.Malloc":
                 i = "resource-leak" if "leak" in msg.lower() else \
                     "use-after-free" if "after it is" in msg else "bad-free"

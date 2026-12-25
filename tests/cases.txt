@@ -1026,6 +1026,16 @@ void TIM_IRQHandler(void) { h(); }
 -- good
 void HAL_Delay(unsigned n);
 void f(void) { HAL_Delay(1); }
+== shift-range
+unsigned long f(void) { return 1U << 16; }
+-- good
+unsigned long f(void) { return 1UL << 16; }
+== shift-range
+#include <stdint.h>
+uint32_t f(uint8_t v) { return v << 24; }
+-- good
+#include <stdint.h>
+uint32_t f(uint8_t v) { return (uint32_t)v << 24; }
 == unbounded-wait
 extern volatile unsigned reg;
 void f(void) { while ((reg & 1U) == 0U) { } }

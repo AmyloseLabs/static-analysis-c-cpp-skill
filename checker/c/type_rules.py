@@ -119,7 +119,9 @@ class TypeRules(object):
             if b.v is not None and a.e.cat in ("signed", "unsigned", "char", "enum", "bool"):
                 w = a.t.bits if a.c else a.e.bits
                 if b.v < 0 or b.v >= max(a.e.bits, w if a.c and a.t.rank > 3 else 0):
-                    self.add("shift-range", n, "왼쪽 값은 %d비트인데 %d만큼 옮긴다" % (a.e.bits, b.v))
+                    self.add("shift-range", n, "왼쪽 값은 %d비트인데 %d만큼 옮긴다. %s" % (
+                        a.e.bits, b.v, "먼저 넓은 형으로 바꾼다(상수는 UL)" if 0 <= b.v < max(a.t.bits, s.tg.int)
+                        else "실제로 폭을 넘어 결과가 정해지지 않는다"))
             elif b.v is None and a.e.cat and b.e.cat and not _bounded(r, s, a.e.bits):
                 self.add("shift-range", n, "시프트 횟수의 범위를 확인할 수 없다", REVIEW)
         if o in ARITH:
