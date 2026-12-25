@@ -42,6 +42,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <받은 폴더>\scripts\setu
 - gcc는 약 336MB라 몇 분 걸릴 수 있다. 명령 제한 시간을 넉넉히 둔다.
 - 이미 있는 gcc가 실행 경로 분석을 지원하지 않는다고 나오면, 새 gcc를 따로 설치할지 사용자에게 묻고 `install --yes --only gcc`를 실행한다. 기존 gcc와 빌드에는 영향이 없다.
 
+TI 프로젝트를 점검하려면 그 프로젝트의 TI 컴파일러가 이미 설치되어 있어야 한다. 이 스킬은 TI 컴파일러를 설치하지 않는다. 2단계의 표에 `cl6x`, `cl2000`, `cl430`, `armcl` 중 필요한 것이 보이는지 확인한다.
+
 `pycparser`는 스킬에 들어 있다. Python 버전에 맞는 것을 자동으로 고른다.
 
 | Python | pycparser |

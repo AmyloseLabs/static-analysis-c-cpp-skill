@@ -23,7 +23,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.dont_write_bytecode = True
-from checker import pyc, tools  # noqa: E402
+from checker import pyc, ti, tools  # noqa: E402
 
 NAME = tools.SKILL
 SKIP = {".git", ".aitemp", "__pycache__", ".c-check", ".gitignore", ".gitattributes"}
@@ -55,6 +55,9 @@ def show(st):
             print("| %s | %s | 없음 | %s %s, 약 %dMB, %s |" % (
                 k, c["need"], c["name"], c["version"], c["size_mb"], c["license"]))
     print("| pycparser | 필수 | %s 선택됨 | 스킬에 동봉 (이 Python에 맞는 버전) |" % pyc.VERSION)
+    for f, (_, exe, _w) in ti.FAMILY.items():
+        for v, r in ti.roots(f)[:1]:
+            print("| %s | TI 프로젝트만 | %s 있음 | %s |" % (exe, v or "버전 모름", r))
     if st["gcc"] and not tools.has_analyzer(st["gcc"][0]):
         print("\n주의: 이 gcc는 실행 경로 분석(-fanalyzer)을 지원하지 않는다. "
               "install --yes --only gcc 로 새 버전을 따로 설치할 수 있다.")

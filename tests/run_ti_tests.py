@@ -22,6 +22,14 @@ FAM = {
     "ti-msp430": ("MSP430_18.12", "mspx", {"ABI": "eabi", "DATA_MODEL": "small"}, (8, 16, 32, 64, 16, 16, 16), True),
 }
 
+# 같은 계열에서 자료형 크기가 달라지는 옵션
+MORE = [
+    ("ti-c2000", ("C2000_18.12", "28", {"ABI": "coffabi"}, (16, 16, 32, 32, 32, 32, 16), False)),
+    ("ti-msp430", ("MSP430_18.12", "mspx", {"ABI": "eabi", "DATA_MODEL": "large"}, (8, 16, 32, 64, 32, 32, 16), True)),
+    ("ti-msp430", ("MSP430_18.12", "mspx", {"ABI": "eabi", "DATA_MODEL": "restricted"},
+                   (8, 16, 32, 64, 16, 32, 16), True)),
+]
+
 
 def cproject(name, cpu, opts, inc=(), dfn=(), excl="", extra=""):
     n = ID + name
@@ -47,7 +55,9 @@ def cproject(name, cpu, opts, inc=(), dfn=(), excl="", extra=""):
 PROJECT = """<?xml version="1.0" encoding="UTF-8"?>
 <projectDescription><name>demo</name><linkedResources>
 <link><name>shared/linked.c</name><type>1</type><locationURI>PARENT-1-PROJECT_LOC/common/linked.c</locationURI></link>
-</linkedResources></projectDescription>
+<link><name>by_variable.c</name><type>1</type><locationURI>UP/more/by_variable.c</locationURI></link>
+</linkedResources><variableList><variable><name>UP</name><value>$%7BPARENT-1-PROJECT_LOC%7D</value></variable>
+</variableList></projectDescription>
 """
 SIZES = """#include <stdint.h>
 #include <stddef.h>
@@ -62,11 +72,24 @@ struct lpair { char c; long long d; };
 """
 MAIN = {
     "ti-c6000": """#include <c6x.h>
+#include <stddef.h>
 #include "app.h"
 far int32_t big_table[4];
 #pragma DATA_SECTION(big_table, ".ext")
 static uint32_t ticks;
+static uint32_t by_create;
+static uint32_t by_cfg;
 static __int40_t total;
+void *Hwi_create(int32_t number, void (*entry)(void), void *params, void *error);
+static void on_create(void)
+{
+    by_create++;
+}
+void on_cfg(void);
+void on_cfg(void)
+{
+    by_cfg++;
+}
 interrupt void timer_entry(void)
 {
     ticks++;
@@ -80,7 +103,8 @@ uint32_t app_ticks(void)
 {
     total = total + (__int40_t)_sadd(1, 2);
     IER |= 2U;
-    return ticks;
+    (void)Hwi_create(5, &on_create, NULL, NULL);
+    return ticks + by_create + by_cfg;
 }
 uint32_t app_locked(void)
 {
@@ -254,8 +278,10 @@ def project(d, v, fam, **kw):
             "demo/src/main_isr.c": MAIN[fam], "demo/src/fault.c": FAULT,
             "demo/src/sizes.c": sizes(v, ti.FAMILY[fam][1]) + "const char *text_value(void);\nconst char *text_value"
             "(void)\n{\n    return TEXT;\n}\n",
+            "demo/app.cfg": "var h = Hwi.create(6, \"&on_cfg\", p);\n",
             "demo/src/skip.c": "this is not C\n", "demo/old/old.c": "this is not C\n",
             "demo/Debug/generated.c": "this is not C\n",
+            "more/by_variable.c": "static int16_t by_variable;\n".replace("int16_t", "short"),
             "common/linked.c": '#include "app.h"\nint16_t linked_value(void)\n{\n    return 1;\n}\n'})
     return os.path.join(d, "demo")
 
@@ -266,25 +292,8 @@ def scan(d, cfg=None, **o):
     return s
 
 
-def family(tmp, fam):
-    v, bad = FAM[fam], []
-
-    def no(x):
-        bad.append("%s: %s" % (fam, x))
-    d = project(os.path.join(tmp, fam), v, fam)
-    before = {os.path.join(r, f) for r, _, fs in os.walk(os.path.dirname(d)) for f in fs}
-    s = scan(d)
-    after = {os.path.join(r, f) for r, _, fs in os.walk(os.path.dirname(d)) for f in fs if ".c-check" not in r}
-    if before != after:
-        no("프로젝트에 새 파일이 생겼다: %s" % sorted(after - before))
-    names = sorted(os.path.basename(u["path"]) for u in s.units)
-    if names != ["fault.c", "linked.c", "main_isr.c", "sizes.c"]:
-        no("점검 대상이 틀렸다: %s" % names)
-    for u in s.units:
-        if not u["ok"] or u["lost"] or [x for x in u["notes"] if not x.startswith("참고: ")]:
-            no("%s 분석이 끝나지 않았다: %s %s" % (os.path.basename(u["path"]), u["notes"], u["lost"]))
-    if s.errors or not s.complete:
-        no("오류: %s" % s.errors)
+def checked(s, v, fam, d, no):
+    """자료형 크기를 표의 값, 자체 점검기의 계산과 비교한다. TI 컴파일러는 sizes.c를 컴파일하며 확인한다."""
     t = s.target
     got = (t.char, t.int, t.long, t.double, t.size, t.ptr)
     if got != v[3][:6] or t.char_unsigned != v[4]:
@@ -304,6 +313,28 @@ def family(tmp, fam):
                 no("자체 점검기가 계산한 크기가 TI와 다르다: %s = %s" % (y.name, y.t.dim))
     if n < 9:
         no("크기 확인을 %d개만 했다" % n)
+
+
+def family(tmp, fam):
+    v, bad = FAM[fam], []
+
+    def no(x):
+        bad.append("%s: %s" % (fam, x))
+    d = project(os.path.join(tmp, fam), v, fam)
+    before = {os.path.join(r, f) for r, _, fs in os.walk(os.path.dirname(d)) for f in fs}
+    s = scan(d)
+    after = {os.path.join(r, f) for r, _, fs in os.walk(os.path.dirname(d)) for f in fs if ".c-check" not in r}
+    if before != after:
+        no("프로젝트에 새 파일이 생겼다: %s" % sorted(after - before))
+    names = sorted(os.path.basename(u["path"]) for u in s.units)
+    if names != ["by_variable.c", "fault.c", "linked.c", "main_isr.c", "sizes.c"]:
+        no("점검 대상이 틀렸다: %s" % names)
+    for u in s.units:
+        if not u["ok"] or u["lost"] or [x for x in u["notes"] if not x.startswith("참고: ")]:
+            no("%s 분석이 끝나지 않았다: %s %s" % (os.path.basename(u["path"]), u["notes"], u["lost"]))
+    if s.errors or not s.complete:
+        no("오류: %s" % s.errors)
+    checked(s, v, fam, d, no)
     hit = {(f.id, f.func) for f in s.findings}
     for w in (("mixed-category", "fault_mixed"), ("uninitialized-read", "fault_uninit"),
               ("implicit-function", "fault_call"), ("bad-free", "fault_free")):
@@ -313,6 +344,10 @@ def family(tmp, fam):
         no("인터럽트와 함께 쓰는 변수를 찾지 못했다")
     if not any(f.id == "isr-shared-not-volatile" for f in s.findings):
         no("volatile이 없는 공유 변수를 찾지 못했다")
+    if fam == "ti-c6000":
+        for w in ("by_create", "by_cfg"):
+            if not any(f.id == "isr-shared-not-volatile" and w in f.msg for f in s.findings):
+                no("등록한 인터럽트 함수를 알아보지 못했다: " + w)
     for f in s.findings:
         if f.id == "isr-nonatomic-access" and f.func == "app_locked":
             no("인터럽트를 막은 구간을 지적했다")
@@ -336,6 +371,21 @@ def family(tmp, fam):
     code("header", "none.h", change={"src/fault.c": '#include "none.h"\nint a;\n'})
     code("variable", "SOME_SDK", inc=("${PROJECT_ROOT}/inc", "${SOME_SDK}/include"))
     code("missing", "cl", {"ti_cgt": os.path.join(tmp, "nowhere")})
+    return bad
+
+
+def variant(tmp, i):
+    """크기만 확인한다."""
+    fam, v = MORE[i]
+    bad = []
+    d = project(os.path.join(tmp, "more%d" % i), v, fam)
+    s = scan(d, {"sources": ["src/sizes.c"]}, fast=True)
+
+    def no(x):
+        bad.append("%s %s: %s" % (fam, v[2], x))
+    if not s.complete:
+        no("분석이 끝나지 않았다: %s %s" % (s.errors, [u["notes"] for u in s.units]))
+    checked(s, v, fam, d, no)
     return bad
 
 
@@ -404,8 +454,10 @@ def main():
             print("arm-none-eabi-gcc가 필요하다")
             return 2
         with cf.ThreadPoolExecutor(4) as ex:
-            for r in ex.map(lambda f: family(tmp, f), run):
-                bad += r
+            fs = [ex.submit(family, tmp, f) for f in run] + \
+                [ex.submit(variant, tmp, i) for i, x in enumerate(MORE) if x[0] in run]
+            for f in fs:
+                bad += f.result()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("시험한 계열: %s" % (", ".join(run) or "없음"))

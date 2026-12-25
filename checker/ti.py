@@ -25,7 +25,7 @@ WORDS = {"ti-c6000": "__far __near __cregister __interrupt", "ti-c2000": "__far 
          "ti-arm": "__interrupt", "ti-msp430": "__interrupt"}
 MARK = "ti:"            # 옵션 목록에서 TI 컴파일러에만 주는 옵션의 표시
 INT16 = ("ti-c2000", "ti-msp430")
-_KEEP = re.compile(r"^(-m\w+(=\w+)?|-v[\w.]+|-p[rs]|--(abi|float_support|code_state|code_model|data_model|near_data|"
+_KEEP = re.compile(r"^(-m\w+\+?(=\w+)?|-v[\w.]+|-p[rs]|--(abi|float_support|code_state|code_model|data_model|near_data|"
                    r"plain_char|enum_type|wchar_t|cla_support|tmu_support|vcu_support|fp_mode|silicon_version|"
                    r"opt_level|mem_model:const|mem_model:data|idiv_support)=[\w.]+|"
                    r"--(c89|c99|c11|gcc|small_enum|signed_chars|unsigned_chars|big_endian|little_endian|"

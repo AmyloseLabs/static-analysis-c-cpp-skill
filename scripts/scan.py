@@ -37,7 +37,7 @@ def main(argv=None):
     ap.add_argument("paths", nargs="*", help="파일이나 폴더. 없으면 프로젝트 전체")
     ap.add_argument("--root", default=".", help="프로젝트 폴더")
     ap.add_argument("--config", help="설정 파일(기본: .c-check.json)")
-    ap.add_argument("--build", help="compile_commands.json, .uvprojx, .ewp 중 하나")
+    ap.add_argument("--build", help="compile_commands.json, .uvprojx, .ewp, .cproject 중 하나")
     ap.add_argument("--edition", choices=["2012", "2023", "2025"], help="대응표에서 쓸 판본")
     ap.add_argument("--gcc", help="분석에 쓸 gcc")
     ap.add_argument("-I", dest="include", action="append", help="헤더 폴더")

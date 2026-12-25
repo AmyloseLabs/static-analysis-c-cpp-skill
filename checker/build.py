@@ -5,6 +5,7 @@ import json
 import os
 import re
 import xml.etree.ElementTree as ET
+from urllib.parse import unquote
 
 from . import ti
 
@@ -259,6 +260,14 @@ _CCS_FLAG = {"LITTLE_ENDIAN": "-me", "BIG_ENDIAN": "--big_endian", "SMALL_ENUM":
              "UNIFIED_MEMORY": "-mt", "MULTIBYTE_CHARS": "--multibyte_chars"}
 _CCS_WORD = {"C89": "--c89", "C99": "--c99", "C11": "--c11", "KR_COMPATIBLE": "--kr_compatible",
              "RELAXED_ANSI": "--relaxed_ansi", "STRICT_ANSI": "--strict_ansi", "GCC": "--gcc"}
+# 그 계열에만 있는 옵션. 다른 계열의 프로젝트에 남아 있으면 쓰지 않는다.
+_CCS_ONLY = {"CODE_STATE": ("ti-arm",), "FLOAT_SUPPORT": ("ti-arm", "ti-c2000"), "CODE_MODEL": ("ti-msp430",),
+             "DATA_MODEL": ("ti-msp430",), "NEAR_DATA": ("ti-msp430",), "PLAIN_CHAR": ("ti-arm", "ti-msp430"),
+             "ENUM_TYPE": ("ti-arm", "ti-msp430"), "WCHAR_T": ("ti-arm", "ti-c6000"),
+             "CLA_SUPPORT": ("ti-c2000",), "TMU_SUPPORT": ("ti-c2000",), "VCU_SUPPORT": ("ti-c2000",),
+             "LITTLE_ENDIAN": ("ti-arm",), "BIG_ENDIAN": ("ti-c6000",), "SIGNED_CHARS": ("ti-arm",),
+             "LARGE_MEMORY_MODEL": ("ti-c2000", "ti-msp430"), "UNIFIED_MEMORY": ("ti-c2000",),
+             "FP_MODE": ("ti-arm", "ti-c2000", "ti-c6000")}
 _CCS_FAMILY = {"C6000": "ti-c6000", "C2000": "ti-c2000", "TMS470": "ti-arm", "MSP432": "ti-arm",
                "MSP430": "ti-msp430"}
 
@@ -320,9 +329,9 @@ def ccs(path, target=None, given=None):
         r = ET.parse(pj).getroot()
         name = _txt(r, "name") or name
         for v in r.findall("variableList/variable"):
-            pvars[_txt(v, "name")] = _txt(v, "value")
+            pvars[_txt(v, "name")] = re.sub(r"^file:/+(?=[A-Za-z]:)", "", unquote(_txt(v, "value")))
         for k in r.findall("linkedResources/link"):
-            links.append((_txt(k, "name"), _txt(k, "type"), _txt(k, "locationURI") or _txt(k, "location")))
+            links.append((_txt(k, "name"), _txt(k, "type"), unquote(_txt(k, "locationURI")) or _txt(k, "location")))
     for v in cc.iter("stringMacro"):
         pvars[v.get("name")] = v.get("value") or ""
     cv = conf.find(".//option[@superClass='com.ti.ccstudio.buildDefinitions.core.OPT_CODEGEN_VERSION']")
@@ -352,6 +361,14 @@ def ccs(path, target=None, given=None):
                 return os.path.join(base if a in (name, "") else os.path.join(os.path.dirname(base), a), b)
             if k in pvars:
                 return pvars[k]
+            if k.startswith("env_var:") and k[8:] in os.environ:
+                return os.environ[k[8:]]
+            w = re.match(r"PARENT-(\d+)-(\w+)$", k)
+            if w and w.group(2) in pvars:
+                q = sub(pvars[w.group(2)], False)
+                for _ in range(int(w.group(1))):
+                    q = os.path.dirname(q)
+                return q
             if note and k not in left:
                 left.append(k)
             return m.group()
@@ -399,7 +416,7 @@ def ccs(path, target=None, given=None):
                         r += ["-I" if k == "INCLUDE_PATH" else "-include", os.path.normpath(y)]
                     else:
                         r.append(("-D" if k == "DEFINE" else "-U") + y)
-            elif clang:
+            elif clang or vendor not in _CCS_ONLY.get(k, (vendor,)):
                 continue
             elif k in _CCS_VALUE and v and not v.startswith("_none"):
                 r.append(ti.MARK + _CCS_VALUE[k] + v)
@@ -448,18 +465,9 @@ def ccs(path, target=None, given=None):
     for nm, kind, loc in links:
         if "virtual:" in loc:
             continue
-        u = re.match(r"PARENT-(\d+)-(\w+)(?:/(.*))?$", loc)
-        if u:
-            q = pvars.get(u.group(2))
-            for _ in range(int(u.group(1)) if q else 0):
-                q = os.path.dirname(q)
-            loc = os.path.join(q, u.group(3) or "") if q else "${%s}" % u.group(2)
-        else:
-            loc = re.sub(r"^file:/+(?=[A-Za-z]:)", "", loc)
-            h = re.match(r"([A-Za-z_]\w+)(/.*|$)", loc)
-            if h:
-                loc = "${%s}%s" % h.groups()
-        loc = sub(loc)
+        loc = re.sub(r"^file:/+(?=[A-Za-z]:)", "", loc)
+        h = re.match(r"(PARENT-\d+-\w+|[A-Za-z_]\w+)(/.*|$)", loc)
+        loc = sub("${%s}%s" % h.groups() if h else loc)
         if "${" in loc:
             continue
         if kind == "2" and os.path.isdir(loc):
@@ -479,7 +487,8 @@ def ccs(path, target=None, given=None):
         if not off:
             res[os.path.normpath(p)] = conv(o)
     if not res:
-        raise ValueError("CCS 프로젝트에 점검할 C 파일이 없습니다")
+        raise ValueError("CCS 프로젝트에 점검할 C 파일이 없습니다" + (
+            ". 바꾸지 못한 경로 변수: %s. 설정 파일의 ti_vars에 값을 적습니다" % ", ".join(left) if left else ""))
     v = Vendor(vendor, want)
     for k in left:
         notes.append("바꾸지 못한 경로 변수: ${%s}. 설정 파일의 ti_vars에 값을 적거나 include, define에 추가한다" % k)

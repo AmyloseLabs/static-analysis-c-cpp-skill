@@ -1,6 +1,6 @@
 ---
 name: static-analysis-c-cpp-skill
-description: 임베디드 C 코드를 작성하는 동안 정적분석으로 점검하고 고친 뒤 다시 점검한다. MISRA C, CWE 관점의 사전 점검, 코딩 규칙 위반 확인, 위반 수정, 규칙에 맞는 C 코드 작성, 인터럽트 공유 변수 점검, 검증받은 유료 정적분석 도구에 넣기 전 정리를 요청할 때 사용한다. gcc, Keil, IAR 프로젝트를 읽는다. 현재는 C만 지원하고 C++ 파일은 점검하지 않는다. Static analysis pre-check for embedded C - use when asked to check, lint, review or fix C code for MISRA C or CWE style issues, to write compliant C, to check ISR-shared variables, or to clean up code before running a qualified commercial analyzer. Supports gcc, Keil and IAR projects. C only for now.
+description: 임베디드 C 코드를 작성하는 동안 정적분석으로 점검하고 고친 뒤 다시 점검한다. MISRA C, CWE 관점의 사전 점검, 코딩 규칙 위반 확인, 위반 수정, 규칙에 맞는 C 코드 작성, 인터럽트 공유 변수 점검, 검증받은 유료 정적분석 도구에 넣기 전 정리를 요청할 때 사용한다. gcc, Keil, IAR, TI CCS(C6000, C2000, MSP430, ARM) 프로젝트를 읽는다. 현재는 C만 지원하고 C++ 파일은 점검하지 않는다. Static analysis pre-check for embedded C - use when asked to check, lint, review or fix C code for MISRA C or CWE style issues, to write compliant C, to check ISR-shared variables, or to clean up code before running a qualified commercial analyzer. Supports gcc, Keil, IAR and TI Code Composer Studio (C6000, C2000, MSP430, ARM) projects. C only for now.
 license: MIT
 compatibility: Windows, Python 3.8+, arm-none-eabi-gcc. clang-tidy is recommended. Run scripts/setup.ps1 check first.
 ---
@@ -29,7 +29,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <skill>\scripts\setup.ps1 ch
 
 없는 도구가 있으면 [INSTALL.md](INSTALL.md)를 따른다. 스크립트 실행이 막혀 있으면 우회하지 말고 INSTALL.md의 수동 절차를 안내한다.
 
-프로젝트에 `.c-check.json`이 없으면 [references/config.md](references/config.md)를 보고 만든다. Keil(`.uvprojx`), IAR(`.ewp`), `compile_commands.json`은 자동으로 찾는다. CPU 옵션(`-mcpu`)과 헤더 경로를 알 수 없으면 사용자에게 묻는다.
+프로젝트에 `.c-check.json`이 없으면 [references/config.md](references/config.md)를 보고 만든다. Keil(`.uvprojx`), IAR(`.ewp`), TI CCS(`.cproject`), `compile_commands.json`은 자동으로 찾는다. TI 프로젝트는 그 컴파일러가 설치되어 있어야 분석된다. CPU 옵션(`-mcpu`)과 헤더 경로를 알 수 없으면 사용자에게 묻는다.
 
 아래에서 `python`이 없으면 setup.ps1이 알려 준 Python 경로를 쓴다.
 
