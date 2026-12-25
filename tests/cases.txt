@@ -23,6 +23,33 @@ int x;
 -- good
 /** Holds the count. */
 int x;
+== commented-out-code
+/**
+ * Runs the thing.
+ * @code
+ * x = 1;
+ * @endcode
+ * y = 2;
+ */
+int x;
+-- good
+/**
+ * Runs the thing.
+ * @code
+ * x = 1;
+ * @endcode
+ */
+int x;
+== condition-not-boolean
+void f(void) { while (1) { } }
+-- good
+#include <stdbool.h>
+void f(void) { while (true) { } }
+== condition-not-boolean
+void f(void) { do { } while (0); }
+-- good
+#include <stdbool.h>
+void f(void) { do { } while (false); }
 == escape-unterminated
 const char *s = "\x41g";
 -- good

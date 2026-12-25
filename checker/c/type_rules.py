@@ -365,8 +365,8 @@ class TypeRules(object):
             elif x.e.cat and x.e.cat != "bool":
                 if not (isinstance(n, (A.While, A.DoWhile)) and x.v is not None):
                     self.add("condition-not-boolean", c, "%s 값이다" % CAT_KO[x.e.cat])
-                elif isinstance(n, A.While) or x.v != 0:
-                    self.add("condition-not-boolean", c, "상수 조건", REVIEW)
+                else:
+                    self.add("condition-not-boolean", c, "정수 상수다. true나 false를 쓴다")
             if not isinstance(n, A.If):
                 self.floatloop(n, c)
         for n in self.ns("Switch"):

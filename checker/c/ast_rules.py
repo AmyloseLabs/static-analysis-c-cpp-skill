@@ -476,7 +476,7 @@ class AstRules(object):
             if x.v is not None and x.c:
                 if isinstance(n, A.DoWhile) and x.v == 0:
                     if x.e.cat != "bool":
-                        self.add("invariant-condition", c, "do-while의 0이 참·거짓 상수가 아니다. false를 쓴다", LIKELY)
+                        self.add("invariant-condition", c, "do-while의 0이 참·거짓 상수가 아니다. false를 쓴다")
                     continue
                 if isinstance(n, A.While) and x.v != 0:
                     continue
@@ -943,8 +943,7 @@ class AstRules(object):
                     self.add("could-be-block-scope", y.node, y.name, LIKELY)
             if y.kind == "var" and y.depth == 0 and not y.sys and not y.refs and "static" in y.storage:
                 at = s.u.attrs.get(y.name, set()) & {"used", "section", "unused"}
-                self.add("unused-object", y.node, y.name + (": 속성을 붙여도 코드에서 쓰는 곳은 없다" if at else ""),
-                         LIKELY if at else SURE)
+                self.add("unused-object", y.node, y.name + (": 속성을 붙여도 코드에서 쓰는 곳은 없다" if at else ""))
             if y.kind == "func" and "static" in y.storage and not y.sys and y.isdef and not y.refs and \
                     "inline" not in (y.node.funcspec or []):
                 if not (y.prev and y.prev.refs) and not s.u.attrs.get(y.name, set()) & {

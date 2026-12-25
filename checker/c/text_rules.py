@@ -100,6 +100,8 @@ def _comments(src, add):
                 add("comment-line-splice", c)
             elif src.lines[c.line - 1].rstrip().endswith("\\"):
                 add("comment-line-splice", c)
+        if c.text.startswith(("/**", "/*!")):       # 설명 주석에서 예제로 표시한 부분은 막아 둔 코드가 아니다
+            body = re.sub(r"[@\\]code\b.*?[@\\]endcode\b", " ", body, flags=re.S)
         code = [x for x in body.split("\n")
                 if re.search(r"^[\s*]*(?:[A-Za-z_][\w\s*.>\[\]-]*?\s*(?:[-+*/|&^]|<<|>>)?=[^=].*;|"
                              r"[A-Za-z_][\w.>-]*\s*\(.*\)\s*;|(?:if|for|while|switch)\s*\(.*\)\s*\{?|"

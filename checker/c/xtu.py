@@ -322,7 +322,7 @@ def run(units, isr_names=(), entries=(), whole=True):
                     LIKELY if weak else SURE)
         at = attrs.get(nm, set())
         if defs and first["k"] == "var" and nm not in refs_in:
-            add("unused-object", defs[0], nm, LIKELY if at & {"used", "section"} else full)
+            add("unused-object", defs[0], nm, full)
         if not defs and whole and len(units) > 1 and nm in refs_in:
             add("definition-count", first, "정의가 보이지 않는다: " + nm, REVIEW)
         if defs and nm != "main" and nm not in entries:
@@ -332,7 +332,7 @@ def run(units, isr_names=(), entries=(), whole=True):
                 add("could-be-static", defs[0], nm if refs_in.get(nm) else
                     nm + ": 벡터 표에서만 쓰는 인터럽트 함수로 보인다. static으로 바꾸면 연결되지 않을 수 있으니 "
                     "허용 사유를 적는 방법도 있다" if vector else
-                    nm + ": 점검한 범위에 쓰는 곳이 없다. 다른 곳에서 쓰는지 확인한다", full if refs_in.get(nm) else LIKELY)
+                    nm + ": 점검한 범위에 쓰는 곳이 없다. 다른 곳에서 쓰는지 확인한다", full if refs_in.get(nm) or vector else LIKELY)
 
     for nm, m in tds.items():
         ls = list(m.values())
