@@ -137,6 +137,42 @@ def _asm_lock(s, f):
     return any(x[0] == a[0] and a[1] <= x[1] <= b for x in s.u.locks)
 
 
+def _isvol(t):
+    while t.k == "arr" and t.to is not None:
+        t = t.to
+    return "volatile" in t.q
+
+
+def _some_volatile(t, d=0):
+    """멤버 중 하나라도 volatile인가. 안쪽 구조체도 본다."""
+    while t is not None and t.k == "arr":
+        t = t.to
+    if t is None or d > 6 or t.k not in ("struct", "union") or not t.fields:
+        return False
+    return any(_isvol(z[0]) or _some_volatile(z[0], d + 1) for z in t.fields.values())
+
+
+def _member(s, n):
+    """변수에서 실제로 쓰는 멤버. ('안쪽.멤버', volatile인가). 전체를 쓰면 빈 문자열"""
+    path, vol, r = [], False, n
+    while True:
+        p = s.parent.get(id(r))
+        if isinstance(p, A.ArrayRef) and p.name is r:
+            r = p
+        elif isinstance(p, A.StructRef) and p.name is r and p.type == ".":
+            path.append(p.field.name)
+            vol = vol or _isvol(s.ex(p).t)
+            r = p
+        else:
+            return ".".join(path), vol
+
+
+def _both(p, q):
+    """두 쪽이 함께 쓰는 멤버. 한쪽이 바깥 구조체 전체를 쓰면 안쪽 멤버도 함께 쓰는 것이다."""
+    return sorted({a if len(a) >= len(b) else b for a in p for b in q
+                   if a and b and (a == b or a.startswith(b + ".") or b.startswith(a + "."))})
+
+
 def _handlers(s, f):
     """인터럽트로 등록하는 함수. 등록 함수의 인자와 벡터 표에 넣는 값에서 찾는다."""
     res = set()
@@ -205,17 +241,12 @@ def facts(s, target):
                 t = t.to
             fl = t.fields if t.k in ("struct", "union") else None
             vol = "volatile" in t.q or "_Atomic" in t.q or bool(
-                fl and all("volatile" in z[0].q for z in fl.values()))
+                fl and all(_isvol(z[0]) for z in fl.values()))
             x = s.u.loc(n)
-            r, ref = s.parent.get(id(n)), None
-            while isinstance(r, A.ArrayRef) and r.subscript is not n:
-                r = s.parent.get(id(r))
-            if fl and isinstance(r, A.StructRef) and r.type == ".":
-                ref = r
-            acc.append({"m": ref.field.name if ref is not None else "",
-                        "mv": ref is not None and "volatile" in s.ex(ref).t.q, "n": y.name, "key": (y.name,) if y.linkage == "ext" else (y.name,) + tuple(y.loc),
+            path, mv = _member(s, n) if fl else ("", False)
+            acc.append({"m": path, "mv": mv, "n": y.name, "key": (y.name,) if y.linkage == "ext" else (y.name,) + tuple(y.loc),
                         "loc": y.loc, "def": y.isdef, "at": x, "w": _write(s, n), "vol": vol,
-                        "pvol": bool(fl) and any("volatile" in z[0].q for z in fl.values()),
+                        "pvol": _some_volatile(t),
                         "atomic": "_Atomic" in t.q, "const": "const" in t.q, "ptr": y.t.k == "ptr",
                         "big": t.k in ("int", "float", "ptr") and t.bits > target.word, "bits": t.bits})
         funcs.append({"n": f.name, "static": f.static, "isr": f.isr, "calls": calls, "acc": acc,
@@ -461,13 +492,13 @@ def _isr(g, where, add, names):
             conf, more = LIKELY if y["ptr"] else SURE, ""
             if y["pvol"]:           # 어느 멤버를 함께 쓰는지 본다
                 p, q = ({x["m"] for _, x in a[k] if not x["mv"]} for k in ("isr", "main"))
-                both = sorted((p & q) - {""})
+                both = _both(p, q)
                 if both:
                     more = "; volatile이 없는 멤버: " + ", ".join(both)
-                elif ("" in p and q) or ("" in q and p):
-                    conf, more = LIKELY, "; 일부 멤버에만 volatile이 있다"
+                elif p or q:        # 공용체나 비트 필드는 이름이 달라도 같은 메모리일 수 있다
+                    conf, more = LIKELY, "; 일부 멤버에만 volatile이 있다. 같은 메모리를 함께 쓰는지 확인한다"
                 else:
-                    conf = None     # 함께 쓰는 멤버에는 모두 volatile이 있다
+                    conf = None     # 양쪽 모두 volatile 멤버만 쓴다
             if conf:
                 add("isr-shared-not-volatile", y, "%s: 인터럽트 쪽 %s와 %s에서 함께 쓴다%s" % (
                     y["n"], a["isr"][0][0]["n"], a["main"][0][0]["n"], more), conf)

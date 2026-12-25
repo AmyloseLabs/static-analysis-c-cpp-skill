@@ -561,7 +561,14 @@ class Scan(object):
                     p = os.path.join(d, f)
                     if f.lower().endswith((".s", ".asm", ".sa", ".inc", ".cpp", ".cc", ".cxx", ".hpp", ".ld", ".lds",
                                            ".cmd", ".icf", ".sct")) and os.path.getsize(p) < 4 << 20:
-                        res |= set(re.findall(r"[A-Za-z_]\w*", read(p)))
+                        # 주석과 문자열에 나온 이름은 쓴 것이 아니다.
+                        t = re.sub(r"\\\r?\n", " ", read(p))
+                        t = re.sub(r"/\*.*?\*/|//[^\n]*|'(?:\\.|[^'\\\n])'|\"(?:\\.|[^\"\\\n])*\"", " ", t,
+                                   flags=re.S)
+                        if f.lower().endswith((".s", ".asm", ".sa", ".inc")):
+                            # 줄 주석: TI와 Keil·IAR은 ;, GNU ARM은 @. GNU에서 ;는 문장을 나눈다.
+                            t = re.sub(r"@[^\n]*" if self.vendor == "gcc" else r";[^\n]*", " ", t)
+                        res |= set(re.findall(r"[A-Za-z_]\w*", t))
         return res
 
     def bios_isr(self):
@@ -726,10 +733,13 @@ def _init(bools):
 
 
 def _code_hash():
+    """점검 결과를 바꿀 수 있는 파일의 해시. 줄바꿈 차이는 무시한다."""
     h = hashlib.sha1()
-    for d, _, fs in sorted(os.walk(os.path.join(ROOT, "checker"))):
-        for f in sorted(fs):
-            if f.endswith(".py"):
-                with open(os.path.join(d, f), "rb") as g:
-                    h.update(g.read())
+    ps = [os.path.join(ROOT, "data", "checks.tsv"), os.path.join(ROOT, "scripts", "scan.py")]
+    for top in ("checker", "compat"):
+        for d, _, fs in sorted(os.walk(os.path.join(ROOT, top))):
+            ps += [os.path.join(d, f) for f in sorted(fs) if f.endswith((".py", ".h"))]
+    for p in ps:
+        with open(p, "rb") as g:
+            h.update(g.read().replace(b"\r\n", b"\n"))
     return h.hexdigest()

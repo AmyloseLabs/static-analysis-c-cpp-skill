@@ -59,7 +59,7 @@ class AstRules(object):
     def __init__(self, sm, out, macros=None):
         """macros: 이름의 앞 63자 -> [(이름, 파일, 줄)]"""
         self.s, self.out, self.macros = sm, out, macros or {}
-        self.done, self.pure = set(), {}
+        self.done, self.pure, self.asmf = set(), {}, {}
 
     def add(self, id, n, msg="", conf=SURE):
         f, l, sy = self.s.u.loc(n)
@@ -160,18 +160,22 @@ class AstRules(object):
         self.block(body, f)
         ps = {id(p) for p in f.params}
         for p in f.params:
-            if not p.refs and p.name and p.name not in s.u.asm_ids:
+            asm = p.name in (self.asm_in(f) or ())
+            if not p.refs and p.name and (not asm or self.crowded(f)):
                 self.add("unused-parameter", p.node, p.name + (
-                    ": unused 속성은 컴파일러 경고만 끈다" if "unused" in s.u.attrs.get(p.name, ()) else ""))
+                    ": 같은 줄의 어셈블리에서 쓰는지 확인한다" if asm else
+                    ": unused 속성은 컴파일러 경고만 끈다" if "unused" in s.u.attrs.get(p.name, ()) else ""),
+                    LIKELY if asm else SURE)
         for m in mods(body):
             y = s.res.get(id(m)) if isinstance(m, A.ID) else None
             if y is not None and id(y) in ps:
                 self.add("parameter-modified", m, y.name)
         for y in f.locals:
-            if y.sys or y.name in s.u.asm_ids:
+            asm = y.name in (self.asm_in(f) or ())
+            if y.sys or (asm and not self.crowded(f)):
                 continue
             if not y.refs:
-                self.add("unused-object", y.node, y.name)
+                self.add("unused-object", y.node, y.name, LIKELY if asm else SURE)
         used = {g.name for g in f.gotos} | s.u.label_addr
         for nm, l in f.labels.items():
             if nm not in used:
@@ -319,10 +323,30 @@ class AstRules(object):
                 continue
             if all(self.readonly(r, 0) for r in p.refs if not (
                     isinstance(self.up(r), A.Cast) and s.ex(self.up(r)).t.k == "void")):
-                if p.name in s.u.asm_ids:       # 어셈블리가 내용을 바꾸는지는 알 수 없다
+                if self.asm_in(f) is not None:    # 어셈블리가 내용을 바꾸는지는 알 수 없다
                     self.add("pointer-could-be-const", p.node, p.name + ": 어셈블리에서 내용을 바꾸는지 확인한다", REVIEW)
                 else:
                     self.add("pointer-could-be-const", p.node, p.name, SURE if p.kind == "param" else LIKELY)
+
+    def asm_in(self, f):
+        """이 함수 안의 어셈블리에서 쓴 이름. 어셈블리가 없으면 None"""
+        u = self.s.u
+        if not u.asm_at:
+            return None
+        if id(f) not in self.asmf:
+            p, a, b = self.span(f)
+            w = [x[2] for x in u.asm_at if x[0] == p and a <= x[1] <= b]
+            self.asmf[id(f)] = set().union(*w) if w else None
+        return self.asmf[id(f)]
+
+    def span(self, f):
+        a = self.s.u.loc(f.node)
+        return a[0], a[1], max([a[1]] + [x[1] for x in (self.s.u.loc(n) for n in f.nodes) if x[0] == a[0] and not x[2]])
+
+    def crowded(self, f):
+        """다른 함수와 같은 줄에 있어 어셈블리가 어느 함수의 것인지 알 수 없는가."""
+        p, a, b = self.span(f)
+        return any(g is not f and q == p and a <= d and c <= b for g in self.s.funcs for q, c, d in [self.span(g)])
 
     def readonly(self, n, d):
         """이 참조로 가리키는 내용이 바뀌지 않는가."""
@@ -773,7 +797,7 @@ class AstRules(object):
                 self.add("dead-code", n, "형변환한 결과를 쓰지 않는다")
         for f in s.funcs:
             for y in f.locals:
-                if y.sys or not y.refs or y.name in s.u.asm_ids or y.t.k in ("arr", "struct", "union") or "volatile" in y.t.q or \
+                if y.sys or not y.refs or y.name in (self.asm_in(f) or ()) or y.t.k in ("arr", "struct", "union") or "volatile" in y.t.q or \
                         "static" in y.storage:
                     continue
                 w = [self.up(r) for r in y.refs]

@@ -74,6 +74,7 @@ class Unit(object):
         self.label_addr = set()
         self.locks = []         # (파일, 줄) 어셈블리로 인터럽트를 막은 곳
         self.asm_ids = set()    # 어셈블리 안에서 쓴 이름
+        self.asm_at = []        # (파일, 줄, 그 어셈블리에서 쓴 이름)
         self.defs = []          # 이번 설정에서 실제로 정의된 매크로 (이름, 파일, 줄)
         self.active = {}        # 파일 -> 전처리 뒤에도 남은 줄
         self.text = ""
@@ -232,7 +233,9 @@ def _sanitize(text, u, ti=None):
     def asm(i, j):
         if ti is not None and ASM_LOCK.search(text[ts[i][1]:ts[j][2]]):
             u.locks.append(u.loc(ln(i))[:2])
-        u.asm_ids.update(t[0] for t in ts[i:j + 1] if re.match(r"[A-Za-z_]", t[0]))
+        w = {t[0] for t in ts[i:j + 1] if re.match(r"[A-Za-z_]", t[0])}
+        u.asm_ids |= w
+        u.asm_at.append(u.loc(ln(i))[:2] + (w,))
 
     n = len(ts)
     for i in range(n):

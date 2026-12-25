@@ -53,7 +53,7 @@ def main():
     ap.add_argument("--config", help="설정 파일(기본: .c-check.json)")
     ap.add_argument("--history", help="이력 폴더(기본: .c-check/history)")
     ap.add_argument("--limit", type=int, default=10, help="보여 줄 지적 수")
-    ap.add_argument("--no-gate", action="store_true", help="추이만 본다")
+    ap.add_argument("--no-gate", action="store_true", help="판정하지 않고 추이만 본다. 위반이 남아 있어도 종료 코드는 0이다")
     a = ap.parse_args()
     root = os.path.abspath(a.root)
     try:

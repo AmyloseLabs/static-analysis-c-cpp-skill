@@ -227,11 +227,35 @@ def macros(tmp, gcc):
         t = f.read().split()
     if t != ["file,line,macro"] + ["ten.h,%d,TEN_%d" % (i + 3, i) for i in range(10)]:
         bad.append("묶은 매크로의 목록이 틀렸다: %s" % t)
+    # 어셈블리의 코드에서 쓰면 쓴 것이고, 주석에만 나오면 쓴 것이 아니다. C 파일의 매크로에는 적용하지 않는다.
+    with open(os.path.join(d, "s.S"), "w") as f:
+        f.write("  nop ; mov r0, #NINE_1 @ NINE_2\n/* NINE_4 */\n  mov r1, #LOCAL_1\n")
+    with open(os.path.join(d, "s.cpp"), "w") as f:
+        f.write("const char *s = \"NINE_3\"; int v = NINE_5; // NINE_6 \\\n NINE_7\n"
+                "char q = '\"'; // NINE_8 \"\n")
+    r, c = go()
+    got = {x["detail"] for x in c.get("nine.h", [])}
+    if got != {"NINE_%d" % i for i in range(9)} - {"NINE_1", "NINE_5"} or len(c.get("a.c", [])) != 11:
+        bad.append("어셈블리에서 쓰는 매크로를 잘못 셌다: %s %s" % (sorted(got), len(c.get("a.c", []))))
+    os.remove(os.path.join(d, "s.S"))
+    os.remove(os.path.join(d, "s.cpp"))
     r, c = go(os.path.join(d, "a.c"))
     if set(c) != {"a.c"} or not any("19개를 판정하지 않았다" in x for x in r["notes"]) or \
             r["coverage"]["unused-macro"]["status"] == "점검함":
         bad.append("일부만 점검할 때 헤더의 매크로를 판정했다: %s %s" % (list(c), r["notes"]))
     return bad
+
+
+def asm_pointer(tmp, gcc):
+    """어셈블리가 있는 함수의 포인터는 위반으로 단정하지 않고, 빼지도 않는다."""
+    d = os.path.join(tmp, "asm_pointer")
+    write(d, "int f(int *p);\nint f(int *p)\n{\n    __asm__(\"nop\");\n    return 0;\n}\nint g(int *p);\nint g(int *p)\n"
+          "{\n    return *p;\n}\nint h(int *p, int q);\nint h(int *p, int q)\n{\n    return *p;\n}\n"
+          "int k(int q);\nint k(int q)\n{\n    __asm__(\"mov r0, q\" : : \"r\"(q), \"m\"(p));\n    return 0;\n}\nint p;\n")
+    fs = scan(d, gcc).findings
+    got = {f.func: f.conf for f in fs if f.id == "pointer-could-be-const"}
+    got["q"] = sorted(f.func for f in fs if f.id == "unused-parameter")
+    return [] if got == {"f": "review", "g": "sure", "h": "sure", "q": ["f", "h"]} else ["어셈블리가 있는 함수의 포인터 판정이 틀렸다: %s" % got]
 
 
 def stable(tmp, gcc):
@@ -274,7 +298,7 @@ def main():
                 write(d, t)
                 jobs.append((cid, k, d))
         with cf.ThreadPoolExecutor(max(2, (os.cpu_count() or 4))) as ex:
-            more = [ex.submit(f, tmp, gcc) for f in (vendors, macros, stable)]
+            more = [ex.submit(f, tmp, gcc) for f in (vendors, macros, stable, asm_pointer)]
             with cf.ProcessPoolExecutor(max(2, min(8, (os.cpu_count() or 4) // 2))) as px:
                 res = list(px.map(brief, [(j[2], gcc) for j in jobs], chunksize=8))
             for f in more:

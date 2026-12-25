@@ -51,6 +51,15 @@ def gate_config(cfg):
     return g
 
 
+def _plain(x, root):
+    """설정에 적은 절대 경로를 프로젝트 기준으로 바꾼다. 밖이면 이름만 남긴다."""
+    x = str(x).replace("\\", "/")
+    if not re.match(r"^([A-Za-z]:|/)", x):
+        return x
+    r = root.replace("\\", "/").rstrip("/") + "/"
+    return x[len(r):] if x.lower().startswith(r.lower()) else "<밖:%s>/%s" % (digest(x.lower())[:6], x.rsplit("/", 1)[-1])
+
+
 def save(s, d, edition, more=None):
     """전체 점검 결과 하나를 저장한다."""
     def rel(p):
@@ -74,7 +83,7 @@ def save(s, d, edition, more=None):
     for f in s.findings:
         raw[f.id] += f.n
     data = {"format": FORMAT, "date": now, "code_date": when, "commit": head or "", "dirty": dirty, "env": env,
-            "scope": {k: cfg.get(k, []) for k in SCOPE}, "files": files,
+            "scope": {k: [_plain(x, s.root) for x in cfg.get(k, [])] for k in SCOPE}, "files": files,
             "lines": sum(len(t.lines) for t in s.texts.values()), "raw": dict(raw),
             "findings": [[f.fp, f.id, f.conf, rel(f.file), f.line] for f in s.findings],
             "allowed": [[f.fp, f.id, f.conf, rel(f.file), f.line, a] for f, a in s.allowed if a],
@@ -122,10 +131,15 @@ def compare(old, new, before=()):
     a, b = by_fp(old), by_fp(new)
     allow = {x[0] for x in new["allowed"]}
     off = set(new["scope"].get("disable") or [])
+    # 범위를 바꾸면 그대로 둔 파일의 지적도 없어질 수 있다. 파일이 그대로면 고친 것으로 세지 않는다.
+    moved = old["scope"] != new["scope"]
+
+    def lost(x):
+        return x[1] in off or x[3] not in new["files"] or (moved and old["files"].get(x[3]) == new["files"][x[3]])
     out = {"fixed": [], "allowed": [], "scope": [], "new": [], "again": []}
     for k, x in a.items():
         if k not in b:
-            out["allowed" if k in allow else "scope" if x[1] in off or x[3] not in new["files"] else "fixed"].append(x)
+            out["allowed" if k in allow else "scope" if lost(x) else "fixed"].append(x)
     past = {k for r in before for k in by_fp(r)}
     for k, x in b.items():
         if k not in a:

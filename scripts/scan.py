@@ -146,7 +146,10 @@ def main(argv=None):
     print("결과: " + os.path.join(out, "report.md"))
     if a.record and s.complete:
         print("이력: " + history.save(s, os.path.abspath(a.history) if a.history else os.path.join(
-            root, ".c-check", "history"), ed if pack else "", {"include": a.include, "define": a.define, "build": a.build}))
+            root, ".c-check", "history"), ed if pack else "", {"include": a.include, "define": a.define, "build": a.build,
+                                                "rulepack": sorted(
+                                                    (k, v.get(ed) or "", any(v.get(y) for y in ("2012", "2023", "2025")))
+                                                    for k, v in pack.items()) if pack else None}))
     elif a.record:
         print("이력을 저장하지 않았다: 끝까지 분석하지 못했다.")
     if not s.complete:

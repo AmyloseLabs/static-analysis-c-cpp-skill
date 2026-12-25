@@ -1048,6 +1048,68 @@ static int v __attribute__((used)) = 1;
 -- good
 static int v __attribute__((used)) = 1;
 int main(void) { return v; }
+== unused-parameter
+int x; int f(int a); int g(int a);
+int f(int a) { __asm__("nop" : : "r"(a)); return 0; } int g(int a) { return 0; }
+-- good
+int f(int a);
+int f(int a)
+{
+    __asm__("nop" : : "r"(a));
+    return 0;
+}
+== isr-shared-not-volatile
+struct s { volatile int live; unsigned a : 2; unsigned b : 2; };
+static struct s v;
+void T_IRQHandler(void) { v.a = 1U; }
+int main(void) { v.b = 1U; return 0; }
+-- good
+struct s { volatile int live; unsigned a : 2; };
+static struct s v;
+void T_IRQHandler(void) { v.live = 1; }
+int main(void) { return v.live; }
+== isr-shared-not-volatile
+struct s { volatile int live; struct { union { int a; int b; }; }; };
+static struct s v;
+void T_IRQHandler(void) { v.a = 1; }
+int main(void) { return v.b; }
+-- good
+struct in { volatile int live; int other; };
+struct s { struct in nested; int tail; };
+static struct s v;
+void T_IRQHandler(void) { v.nested.live = 1; }
+int main(void) { return v.nested.live; }
+== isr-shared-not-volatile
+struct in { volatile int live; int other; };
+struct s { struct in nested; };
+static struct s v;
+void T_IRQHandler(void) { v.nested.other = 1; }
+int main(void) { return v.nested.other; }
+-- good
+struct s { volatile int live[2]; int tail; };
+static struct s v[2];
+void T_IRQHandler(void) { v[0].live[1] = 1; }
+int main(void) { return v[0].live[1]; }
+== isr-shared-not-volatile
+union u { volatile int live; int in_isr; int in_main; };
+static union u v;
+void T_IRQHandler(void) { v.in_isr = 1; }
+int main(void) { return v.in_main; }
+-- good
+union u { volatile int live; volatile int other; int spare; };
+static union u v;
+void T_IRQHandler(void) { v.live = 1; }
+int main(void) { return v.other; }
+== isr-shared-not-volatile
+struct s { volatile int live; union { int a; int b; }; };
+static struct s v;
+void T_IRQHandler(void) { v.a = 1; }
+int main(void) { return v.b; }
+-- good
+struct s { volatile int live; union { int a; int b; }; };
+static struct s v;
+void T_IRQHandler(void) { v.live = 1; }
+int main(void) { return v.live; }
 == isr-shared-not-volatile
 struct s { volatile int a; int b; };
 static struct s v;
@@ -1057,7 +1119,7 @@ int main(void) { return v.b; }
 struct s { volatile int a; int b; };
 static struct s v;
 void T_IRQHandler(void) { v.a = 1; }
-int main(void) { return v.a + v.b; }
+int main(void) { return v.a; }
 == isr-nonatomic-access
 void vTaskSuspendAll(void);
 static volatile int v;

@@ -48,6 +48,12 @@ class Box(object):
             self.put("t.c", text)
         return self.run("scan.py", "--gcc", self.gcc, "--record")
 
+    def saved(self, text=None):
+        """이력이 저장되어야 하는 점검. 안 되면 출력을 남긴다."""
+        n = len(self.files())
+        c, o = self.record(text)
+        self.check(len(self.files()) == n + 1, "이력이 저장되지 않았다(종료 코드 %d)" % c, o)
+
     def files(self):
         return sorted(glob.glob(os.path.join(self.d, ".c-check", "history", "*.json")))
 
@@ -196,6 +202,35 @@ def repo(x):
             x.check(w not in t, "이력에 경로가 있다: " + w)
 
 
+def scope(x):
+    """다른 파일을 빼서 없어진 지적은 고친 것이 아니다. 범위에 적은 절대 경로는 이력에 남지 않는다."""
+    x.put("a.c", "#include <stdint.h>\nextern volatile int32_t v;\nvolatile int32_t v = 0;\nint main(void)\n{\n"
+          "    v += 1;\n    return 0;\n}\n")
+    x.put("irq.c", "#include <stdint.h>\nextern volatile int32_t v;\nvoid T_IRQHandler(void);\nvoid T_IRQHandler(void)\n"
+          "{\n    v = v + 1;\n}\n")
+    x.saved()
+    x.config(exclude=["irq.c", x.d.replace("\\", "/") + "/none/*", "C:/secret/lib/*"])
+    x.saved()
+    c, o = x.run("trend.py")
+    x.check("점검 범위에서 빠짐" in o and "고침" not in o, "범위를 줄인 것을 고친 것으로 셌다", o)
+    with open(x.files()[-1], encoding="utf-8") as f:
+        t = f.read()
+    x.check("secret" not in t and x.d.replace("\\", "/") not in t and "none/*" in t, "범위의 절대 경로가 이력에 있다")
+    x.config(exclude=["C:/one/irq.c"])
+    x.saved()
+    x.config(exclude=["C:/two/irq.c"])
+    x.saved()
+    r = x.last()
+    x.check(r[-1]["scope"] != r[-2]["scope"], "이름이 같은 밖의 파일을 구분하지 못했다")
+    n = len(r)
+    for v in ("9.9", ""):
+        x.put("rp/map.csv", "check_id,2012,2023,2025\nisr-nonatomic-access,%s,9.9,\n" % v)
+        x.config(rulepack=os.path.join(x.d, "rp"))
+        x.saved()
+    r = x.last()
+    x.check(len(r) == n + 2 and not history.same_env(r[-1], r[-2]), "번호 대응표가 바뀐 이력을 비교했다")
+
+
 def main():
     gcc = tools.find_gcc()
     if not gcc:
@@ -203,7 +238,7 @@ def main():
         return 2
     tmp, bad = tempfile.mkdtemp(prefix="c-check-trend-"), []
     try:
-        fs = [flow, allow, version, failed, likely, repo]
+        fs = [flow, allow, version, failed, likely, repo, scope]
         xs = [Box(tmp, f.__name__, gcc) for f in fs]
         with cf.ThreadPoolExecutor(4) as ex:
             for r in [ex.submit(f, x) for f, x in zip(fs, xs)]:

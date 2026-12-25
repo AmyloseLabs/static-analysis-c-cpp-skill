@@ -552,7 +552,7 @@ def project(sources, whole=True, others=()):
     seen = {}
     for s, n, p in defs:
         total[s.path] = total.get(s.path, 0) + 1
-        if n.text not in uses and n.text not in others:
+        if n.text not in uses and not (is_header(s.path) and n.text in others):
             if not is_header(s.path):
                 out.append(Finding("unused-macro", s.path, n.line, n.text, SURE, n.col))
             elif whole:
