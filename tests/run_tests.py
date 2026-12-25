@@ -71,7 +71,18 @@ HEAD = """#include <stdint.h>
 #endif
 static uint32_t ticks;
 """
-TAIL = """uint32_t app_ticks(void)
+TAIL = """int32_t no_value(int32_t a);
+int32_t no_value(int32_t a)
+{
+    int32_t r;
+    if (a > 0)
+    {
+        r = 1;
+    }
+    __disable_interrupt();
+    return r;
+}
+uint32_t app_ticks(void)
 {
     ticks += 1U;
     return ticks;
@@ -115,6 +126,11 @@ def vendors(tmp, gcc):
             bad.append("%s 프로젝트를 끝까지 분석하지 못했다: %s" % (v, [(u["notes"], u["lost"]) for u in s.units]))
         if not any(f.id == "isr-shared-not-volatile" for f in s.findings):
             bad.append("%s의 인터럽트 함수를 알아보지 못했다" % v)
+        with open(os.path.join(d, "main.c"), encoding="utf-8") as f:
+            line = f.read().split("\n").index("    return r;") + 1
+        hit = [f.line for f in s.findings if f.id == "uninitialized-read" and "clang-tidy" in f.tool]
+        if s.tidy and hit != [line]:
+            bad.append("%s에서 clang-tidy가 찾은 위치가 틀렸다: %s, 실제 %d" % (v, hit, line))
     return bad
 
 

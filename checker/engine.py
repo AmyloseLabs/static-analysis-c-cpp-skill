@@ -253,23 +253,24 @@ def _ti_tools(job, res, path, fl, cwd):
 
 
 def _tools(job, res, path, fl, cwd):
-    src, pre = path, False
+    src, pre, at = path, False, None
     if job.vendor != "gcc" and res.get("pp"):
         # 확장 문법을 바꾼 전처리 결과를 gcc에 준다.
-        src, pre = _converted(job, res, path)[0], True
+        (src, at), pre = _converted(job, res, path), True
     res.pop("pp", None)
     res.pop("map", None)
     f, bad = external.gcc(job.gcc, src, job.flags + fl, cwd, job.analyzer and not job.fast, pre)
     res["ran"].append("gcc")
     if job.analyzer and not job.fast:
         res["ran"].append("analyzer")
-    if job.tidy and not job.fast and not pre:
-        g, b = external.tidy(job.tidy, path, job.flags + fl, job.sysdirs, cwd, job.checks, job.triple)
+    if job.tidy and not job.fast:
+        a = job.flags + fl
+        if pre:         # 전처리가 끝난 파일이라 헤더와 매크로 옵션은 필요 없다
+            a = ["-x", "cpp-output"] + [x for x in a if x.startswith(("-m", "-std", "-f"))]
+        g, b = external.tidy(job.tidy, src, a, [] if pre else job.sysdirs, cwd, job.checks, job.triple, where=at)
         f += g
         bad += b
         res["ran"].append("tidy")
-    elif job.tidy and not job.fast and pre:
-        res["notes"].append("Keil·IAR 문법 때문에 clang-tidy는 실행하지 않았다")
     for x in f:
         # 자체 자료형 점검이 끝난 파일에서는 gcc의 변환 경고를 겹쳐 내지 않는다.
         if x.id in external.NOISY and x.tool.startswith("gcc") and res["ok"] and not res["lost"]:
