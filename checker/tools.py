@@ -1,4 +1,5 @@
 """설치된 컴파일러와 clang-tidy를 찾는다."""
+import functools
 import glob
 import os
 import re
@@ -69,6 +70,7 @@ def find_tidy():
     return _find("clang-tidy", pats)
 
 
+@functools.lru_cache(maxsize=None)
 def version(p):
     o = run([p, "--version"], 30)[1]
     m = re.search(r"\d+\.\d+(?:\.\d+)?", o.split("\n")[0] if "gcc" in os.path.basename(p) else o)
@@ -76,7 +78,14 @@ def version(p):
 
 
 def gcc_info(gcc, flags):
-    """(매크로 사전, 시스템 include 경로)"""
+    """(매크로 사전, 시스템 include 경로, 오류)"""
+    mac, inc, err = _gcc_info(gcc, tuple(flags))
+    return None if mac is None else dict(mac), list(inc), err
+
+
+@functools.lru_cache(maxsize=None)
+def _gcc_info(gcc, flags):
+    flags = list(flags)
     c, o, e = run([gcc] + flags + ["-dM", "-E", "-x", "c", "-"], 60, input=b"")
     if c != 0:
         return None, [], e

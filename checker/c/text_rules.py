@@ -104,8 +104,9 @@ def _comments(src, add):
                 if re.search(r"^[\s*]*(?:[A-Za-z_][\w\s*.>\[\]-]*?\s*(?:[-+*/|&^]|<<|>>)?=[^=].*;|"
                              r"[A-Za-z_][\w.>-]*\s*\(.*\)\s*;|(?:if|for|while|switch)\s*\(.*\)\s*\{?|"
                              r"(?:return|break|goto)\b.*;|#\s*(?:include|define|if)\b.*)\s*$", x)]
-        if code and not c.text.startswith(("/**", "/*!", "///")):
-            add("commented-out-code", c, code[0].strip()[:60], REVIEW)
+        if code:
+            doc = c.text.startswith(("/**", "/*!", "///"))
+            add("commented-out-code", c, code[0].strip()[:60] + (" (설명 주석의 예제면 그대로 둔다)" if doc else ""), REVIEW)
 
 
 def dead_ranges(src, active):
@@ -519,10 +520,11 @@ def _decl_star(ts, i):
 GROUP = 10          # 한 헤더에서 쓰지 않는 매크로가 이만큼이면 한 건으로 묶는다
 
 
-def project(sources, whole=True):
+def project(sources, whole=True, others=()):
     """여러 파일을 함께 봐야 하는 전처리기 점검. (지적, 묶은 매크로, 판정하지 않은 헤더 매크로 수)
 
     whole이 아니면 점검하지 않은 파일에서 쓸 수 있으므로 헤더의 매크로는 판정하지 않는다.
+    others: 점검하지 않는 어셈블리·C++·링커 파일에 나온 이름.
     """
     out, uses, defs, guards = [], {}, [], {}
     idle, total, skipped = {}, {}, 0
@@ -550,7 +552,7 @@ def project(sources, whole=True):
     seen = {}
     for s, n, p in defs:
         total[s.path] = total.get(s.path, 0) + 1
-        if n.text not in uses:
+        if n.text not in uses and n.text not in others:
             if not is_header(s.path):
                 out.append(Finding("unused-macro", s.path, n.line, n.text, SURE, n.col))
             elif whole:
@@ -564,11 +566,11 @@ def project(sources, whole=True):
     listed = []
     for p, v in idle.items():
         if len(v) < GROUP:
-            out += [Finding("unused-macro", p, n.line, n.text, LIKELY, n.col) for _, n in v]
+            out += [Finding("unused-macro", p, n.line, n.text, SURE, n.col) for _, n in v]
             continue
         # 매크로가 늘거나 줄어도 같은 지적으로 보이도록 파일의 첫 지시문에 붙인다.
         out.append(Finding("unused-macro", p, v[0][0].directives[0][0].line,
-                           "쓰지 않는 매크로 %d개 (전체 %d개). 이름은 unused-macros.csv에 있다" % (len(v), total[p]), LIKELY))
+                           "쓰지 않는 매크로 %d개 (전체 %d개). 이름은 unused-macros.csv에 있다" % (len(v), total[p]), SURE))
         listed += [(p, n.line, n.text) for _, n in v]
     return out, listed, skipped
 

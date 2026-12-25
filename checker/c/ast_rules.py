@@ -160,8 +160,9 @@ class AstRules(object):
         self.block(body, f)
         ps = {id(p) for p in f.params}
         for p in f.params:
-            if not p.refs and p.name and p.name not in s.u.asm_ids and "unused" not in s.u.attrs.get(p.name, ()):
-                self.add("unused-parameter", p.node, p.name)
+            if not p.refs and p.name and p.name not in s.u.asm_ids:
+                self.add("unused-parameter", p.node, p.name + (
+                    ": unused 속성은 컴파일러 경고만 끈다" if "unused" in s.u.attrs.get(p.name, ()) else ""))
         for m in mods(body):
             y = s.res.get(id(m)) if isinstance(m, A.ID) else None
             if y is not None and id(y) in ps:
@@ -314,12 +315,14 @@ class AstRules(object):
                 continue
             if t.to.k == "void" and p.kind != "param":
                 continue
-            if not p.refs or f.isr or p.name in s.u.asm_ids or all(
-                    isinstance(self.up(r), A.Cast) and s.ex(self.up(r)).t.k == "void" for r in p.refs):
+            if not p.name or (not p.refs and p.kind != "param"):
                 continue
-            if all(self.readonly(r, 0) for r in p.refs):
-                self.add("pointer-could-be-const", p.node, p.name,
-                         SURE if p.kind == "param" else LIKELY)
+            if all(self.readonly(r, 0) for r in p.refs if not (
+                    isinstance(self.up(r), A.Cast) and s.ex(self.up(r)).t.k == "void")):
+                if p.name in s.u.asm_ids:       # 어셈블리가 내용을 바꾸는지는 알 수 없다
+                    self.add("pointer-could-be-const", p.node, p.name + ": 어셈블리에서 내용을 바꾸는지 확인한다", REVIEW)
+                else:
+                    self.add("pointer-could-be-const", p.node, p.name, SURE if p.kind == "param" else LIKELY)
 
     def readonly(self, n, d):
         """이 참조로 가리키는 내용이 바뀌지 않는가."""
@@ -448,6 +451,8 @@ class AstRules(object):
             x = s.ex(c)
             if x.v is not None and x.c:
                 if isinstance(n, A.DoWhile) and x.v == 0:
+                    if x.e.cat != "bool":
+                        self.add("invariant-condition", c, "do-while의 0이 참·거짓 상수가 아니다. false를 쓴다", LIKELY)
                     continue
                 if isinstance(n, A.While) and x.v != 0:
                     continue
@@ -527,10 +532,32 @@ class AstRules(object):
             (isinstance(i, A.Cast) and isinstance(i.expr, A.Constant)) for i in body.block_items or []))
         if any(True for _ in mods(n.cond)):
             return
-        if empty and self.effect(n.cond) is not None:
+        if empty and self.elapsed(n.cond):
+            self.add("unbounded-wait", n, "지난 시간을 재는 반복으로 보인다. 시계가 멈추면 끝나지 않는다", REVIEW)
+        elif empty and self.effect(n.cond) is not None:
             self.add("unbounded-wait", n, "", LIKELY)
         elif (empty and self.register(n.cond)) or self.polled(n):
             self.add("unbounded-wait", n, "레지스터 값만 기다린다", LIKELY)
+
+    def elapsed(self, n):
+        """(지금 시각 - 시작) < 한계 형태인가. 시작은 volatile이 아닌 변수여야 한다."""
+        while isinstance(n, A.Cast):
+            n = n.expr
+        if not isinstance(n, A.BinaryOp):
+            return False
+        if n.op == "&&":
+            return self.elapsed(n.left) or self.elapsed(n.right)
+        if n.op not in ("<", "<=", ">", ">="):
+            return False
+        d = n.left if n.op in ("<", "<=") else n.right
+        while isinstance(d, A.Cast):
+            d = d.expr
+        if not (isinstance(d, A.BinaryOp) and d.op == "-"):
+            return False
+        a = d.right
+        while isinstance(a, A.Cast):
+            a = a.expr
+        return self.effect(d.left) is not None and isinstance(a, A.ID) and self.effect(a) is None
 
     def register(self, n):
         """포인터나 구조체로 volatile 값을 읽고, 시간 비교처럼 끝이 있는 조건이 아닌가."""
@@ -890,9 +917,10 @@ class AstRules(object):
                     fs.add(id(p))
                 if len(fs) == 1 and None not in fs:
                     self.add("could-be-block-scope", y.node, y.name, LIKELY)
-            if y.kind == "var" and y.depth == 0 and not y.sys and not y.refs and "static" in y.storage and \
-                    not s.u.attrs.get(y.name, set()) & {"used", "section", "unused"}:
-                self.add("unused-object", y.node, y.name)
+            if y.kind == "var" and y.depth == 0 and not y.sys and not y.refs and "static" in y.storage:
+                at = s.u.attrs.get(y.name, set()) & {"used", "section", "unused"}
+                self.add("unused-object", y.node, y.name + (": 속성을 붙여도 코드에서 쓰는 곳은 없다" if at else ""),
+                         LIKELY if at else SURE)
             if y.kind == "func" and "static" in y.storage and not y.sys and y.isdef and not y.refs and \
                     "inline" not in (y.node.funcspec or []):
                 if not (y.prev and y.prev.refs) and not s.u.attrs.get(y.name, set()) & {
@@ -1011,10 +1039,7 @@ class AstRules(object):
         if y.isdef and y.linkage == "ext" and not hdr and y.name != "main":
             p = y.prev
             if p is None or (p.isdef and "extern" not in p.storage and p.kind != "func"):
-                a = s.u.attrs.get(y.name, set())
-                self.add("no-prior-declaration", n, y.name,
-                         LIKELY if "interrupt" in a or y.name.endswith(("_Handler", "_IRQHandler"))
-                         else SURE)
+                self.add("no-prior-declaration", n, y.name)
             elif p is not None:
                 from .type_rules import same
                 if not same(p.t, y.t):

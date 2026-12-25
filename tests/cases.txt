@@ -17,6 +17,12 @@ int x;
 -- good
 /* x holds the count. */
 int x;
+== commented-out-code
+/** x = 1; */
+int x;
+-- good
+/** Holds the count. */
+int x;
 == escape-unterminated
 const char *s = "\x41g";
 -- good
@@ -1002,6 +1008,66 @@ int main(void) { return thrd_create(); }
 int f();
 -- good
 int f(void);
+== unused-parameter
+int f(int a, int b __attribute__((unused)));
+int f(int a, int b __attribute__((unused))) { return a; }
+-- good
+int f(int a, int b);
+int f(int a, int b) { (void)b; return a; }
+== could-be-static
+extern int v;
+__attribute__((section(".fast"))) int v = 1;
+int g(void);
+int g(void) { return v; }
+-- good
+__attribute__((section(".fast"))) static int v = 1;
+static int g(void) { return v; }
+int main(void) { return g(); }
+== language-extension
+void f(void) { __asm__ volatile("nop"); }
+-- good
+void f(void) { }
+== pointer-could-be-const
+void f(char *p);
+void f(char *p) { (void)p; }
+-- good
+void f(const char *p);
+void f(const char *p) { (void)p; }
+== invariant-condition
+void f(void) { do { } while (0); }
+-- good
+#include <stdbool.h>
+void f(void) { do { } while (false); }
+== could-be-static
+void T_IRQHandler(void);
+void T_IRQHandler(void) { }
+-- good
+int main(void) { return 0; }
+== unused-object
+static int v __attribute__((used)) = 1;
+-- good
+static int v __attribute__((used)) = 1;
+int main(void) { return v; }
+== isr-shared-not-volatile
+struct s { volatile int a; int b; };
+static struct s v;
+void T_IRQHandler(void) { v.b = 1; }
+int main(void) { return v.b; }
+-- good
+struct s { volatile int a; int b; };
+static struct s v;
+void T_IRQHandler(void) { v.a = 1; }
+int main(void) { return v.a + v.b; }
+== isr-nonatomic-access
+void vTaskSuspendAll(void);
+static volatile int v;
+void T_IRQHandler(void) { v++; }
+int main(void) { vTaskSuspendAll(); v += 2; return 0; }
+-- good
+void __disable_irq(void);
+static volatile int v;
+void T_IRQHandler(void) { v++; }
+int main(void) { __disable_irq(); v += 2; return 0; }
 == isr-shared-not-volatile
 static int flag;
 void TIM_IRQHandler(void) { flag = 1; }
@@ -1060,6 +1126,13 @@ void f(volatile struct dev *d) { unsigned b; do { b = (d->st[1] >> 3U) & 1U; } w
 -- good
 struct dev { unsigned st[2]; };
 void f(volatile struct dev *d) { unsigned b; unsigned n = 0U; do { b = d->st[1] & 1U; n++; } while ((b == 1U) && (n < 9U)); }
+== unbounded-wait
+extern volatile unsigned head;
+extern volatile unsigned tail;
+void f(void) { while ((head - tail) < 1U) { } }
+-- good
+extern volatile unsigned head;
+void f(void) { unsigned n = 0U; while ((head < 1U) && (n < 9U)) { n++; } }
 == sizeof-pointer
 #include <string.h>
 void f(int *p) { (void)memset(p, 0, sizeof(p)); }

@@ -363,6 +363,11 @@ def ccs(path, target=None, given=None):
                 return pvars[k]
             if k.startswith("env_var:") and k[8:] in os.environ:
                 return os.environ[k[8:]]
+            w = re.match(r"xdc_find:([\w./]+)(?::|$)", k)
+            if w:               # SYS/BIOS 패키지 폴더. 빌드에 쓰는 헤더 폴더에서 찾는다
+                for q in [y for x, y in zip(rtsc, rtsc[1:]) if x == "-I"]:
+                    if os.path.isdir(os.path.join(q, w.group(1).replace(".", "/"))):
+                        return os.path.join(q, w.group(1).replace(".", "/"))
             w = re.match(r"PARENT-(\d+)-(\w+)$", k)
             if w and w.group(2) in pvars:
                 q = sub(pvars[w.group(2)], False)

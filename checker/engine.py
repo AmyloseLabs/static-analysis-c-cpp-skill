@@ -164,8 +164,7 @@ def _self(job, res, pp, seen, files):
             b = max([a[1]] + [x[1] for x in (u.loc(n) for n in f.nodes) if x[0] == a[0] and not x[2]])
             res["funcs"].append((a[0], a[1], b, f.name))
         for f, l, w in u.ext:
-            if w not in ("asm",):
-                out.append(Finding("language-extension", f, l, w))
+            out.append(Finding("language-extension", f, l, w))
         res["lost"] = [x for x in u.lost]
         if u.error:
             res["notes"].append("구문 분석 실패: " + u.error)
@@ -468,6 +467,8 @@ class Scan(object):
         if msg:
             self.notes.append(msg)
         self.tool["ti"] = "%s %s (%s)" % (ti.FAMILY[self.vendor][1], v, exe)
+        self.notes.append("외부 라이브러리로 보고 점검하지 않은 폴더: %s. 준수 평가에서 빼려면 따로 기록한다" % ", ".join(
+            ti.sdk(exe, self.root)))
         self.notes.append("구문과 실행 경로는 gcc%s로 대신 분석했다. 정렬, 내장 함수, 최적화의 영향은 확인하지 못한다" % (
             "와 clang-tidy" if not self.o.get("fast") else ""))
         res = {}
@@ -532,7 +533,8 @@ class Scan(object):
                 known[m.text] = p is not None
         for s in texts.values():
             fs += text_rules.run(s, self.target, known)
-        x, self.idle_macros, skipped = text_rules.project(list(texts.values()), self.whole)
+        x, self.idle_macros, skipped = text_rules.project(
+            list(texts.values()), self.whole, self.other_names())
         fs += x
         self.macro_part = bool(skipped)
         if skipped:
@@ -547,6 +549,19 @@ class Scan(object):
         self.complete = all(u["ok"] and not u["lost"] and not any(
             n.startswith(("전처리 실패", "내부 오류", "gcc", "clang-tidy", "TI 컴파일러 실행 실패")) for n in u["notes"])
             for u in self.units) and not self.errors
+
+    def other_names(self):
+        """점검하지 않는 어셈블리, C++, 링커 파일에 나온 이름. 매크로를 거기서 쓸 수 있다."""
+        res = set()
+        if self.whole:
+            for d, ds, fs in os.walk(self.root):
+                ds[:] = [x for x in ds if x not in (".git", ".c-check", "node_modules")]
+                for f in fs:
+                    p = os.path.join(d, f)
+                    if f.lower().endswith((".s", ".asm", ".sa", ".inc", ".cpp", ".cc", ".cxx", ".hpp", ".ld", ".lds",
+                                           ".cmd", ".icf", ".sct")) and os.path.getsize(p) < 4 << 20:
+                        res |= set(re.findall(r"[A-Za-z_]\w*", read(p)))
+        return res
 
     def bios_isr(self):
         """SYS/BIOS 설정 파일(.cfg)에 적힌 인터럽트 함수."""

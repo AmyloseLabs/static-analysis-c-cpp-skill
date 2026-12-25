@@ -82,7 +82,24 @@ bool next_state(void)
     return state && g_flags[0];
 }
 """
-TAIL = """#define WIDTH(hi, lo) ((hi) - (lo) + 1)
+TAIL = """uint32_t clock_now(void);
+void wait_time(uint32_t limit);
+void wait_time(uint32_t limit)
+{
+    uint32_t start = clock_now();
+    while ((clock_now() - start) < limit)
+    {
+    }
+}
+void wait_event(uint32_t limit);
+void wait_event(uint32_t limit)
+{
+    uint32_t start = clock_now();
+    while ((clock_now() - start) > limit)
+    {
+    }
+}
+#define WIDTH(hi, lo) ((hi) - (lo) + 1)
 int32_t same_value(int32_t a);
 int32_t same_value(int32_t a)
 {
@@ -163,6 +180,9 @@ def vendors(tmp, gcc):
             bad.append("%s 프로젝트를 끝까지 분석하지 못했다: %s" % (v, [(u["notes"], u["lost"]) for u in s.units]))
         if not any(f.id == "isr-shared-not-volatile" for f in s.findings):
             bad.append("%s의 인터럽트 함수를 알아보지 못했다" % v)
+        got = {f.func: f.conf for f in s.findings if f.id == "unbounded-wait"}
+        if got != {"wait_time": "review", "wait_event": "likely"}:
+            bad.append("%s에서 시간 대기를 잘못 나눴다: %s" % (v, got))
         with open(os.path.join(d, "main.c"), encoding="utf-8") as f:
             line = f.read().split("\n").index("    return r;") + 1
         got = {f.func: (f.id, f.conf) for f in s.findings if f.func.startswith("same_") and "redundant" in f.tool}
@@ -232,6 +252,12 @@ def stable(tmp, gcc):
     return ["실행할 때마다 지적이 달라진다"] if len(seen) != 1 else []
 
 
+def brief(j):
+    """다른 프로세스에서 예제 하나를 점검한다. (지적 ID, 내부 오류)"""
+    s = scan(j[0], j[1])
+    return {f.id for f in s.findings}, [x for u in s.units for x in u["notes"] if "내부 오류" in x]
+
+
 def main():
     gcc = tools.find_gcc()
     if not gcc:
@@ -249,19 +275,17 @@ def main():
                 jobs.append((cid, k, d))
         with cf.ThreadPoolExecutor(max(2, (os.cpu_count() or 4))) as ex:
             more = [ex.submit(f, tmp, gcc) for f in (vendors, macros, stable)]
-            res = list(ex.map(lambda j: scan(j[2], gcc), jobs))
+            with cf.ProcessPoolExecutor(max(2, min(8, (os.cpu_count() or 4) // 2))) as px:
+                res = list(px.map(brief, [(j[2], gcc) for j in jobs], chunksize=8))
             for f in more:
                 bad += f.result()
-        for (cid, k, d), s in zip(jobs, res):
+        for (cid, k, d), (ids, errs) in zip(jobs, res):
             n += 1
-            hit = any(f.id == cid for f in s.findings)
+            hit = cid in ids
             if hit != (k == "bad"):
                 bad.append("%s: %s 예에서 %s" % (cid, "위반" if k == "bad" else "정상",
                                                 "나오지 않았다" if k == "bad" else "나왔다"))
-            for u in s.units:
-                for x in u["notes"]:
-                    if "내부 오류" in x:
-                        bad.append("%s(%s): %s" % (cid, k, x))
+            bad += ["%s(%s): %s" % (cid, k, x) for x in errs]
         ck = common.load_checks()
         auto = {i for i, c in ck.items() if set(c.method) & {"text", "ast", "type", "xtu", "flow"}}
         miss = sorted(auto - {c[0] for c in cs})

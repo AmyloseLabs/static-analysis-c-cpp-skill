@@ -19,18 +19,18 @@ ISR_BLOCK = set("printf sprintf snprintf vprintf puts malloc calloc realloc free
                 # 매크로가 펼쳐진 뒤의 이름
                 "xQueueGenericSend xQueueSemaphoreTake vPortEnterCritical xTaskGenericNotify "
                 "xTimerGenericCommand".split())
-LOCK = set("__disable_irq __set_PRIMASK __set_BASEPRI taskENTER_CRITICAL portENTER_CRITICAL "
-           "vPortEnterCritical osKernelLock irq_lock ENTER_CRITICAL CRITICAL_SECTION_BEGIN "
-           "vTaskSuspendAll mtx_lock pthread_mutex_lock xSemaphoreTake xQueueSemaphoreTake "
-           "osMutexAcquire NVIC_DisableIRQ __NVIC_DisableIRQ HAL_NVIC_DisableIRQ __get_PRIMASK "
-           "__disable_interrupt vPortRaiseBASEPRI ulPortRaiseBASEPRI "
+# 인터럽트를 막는 함수. 스케줄러 정지, 뮤텍스, 세마포어는 인터럽트를 막지 않으므로 넣지 않는다.
+LOCK = set("__disable_irq __set_PRIMASK irq_lock ENTER_CRITICAL CRITICAL_SECTION_BEGIN "
+           "NVIC_DisableIRQ __NVIC_DisableIRQ HAL_NVIC_DisableIRQ __disable_interrupt "
            # TI
            "_disable_interrupts _disable_interrupt __disable_interrupts _disable_IRQ _disable_FIQ "
-           "Hwi_disable Swi_disable Task_disable HWI_disable SWI_disable TSK_disable IntMasterDisable "
-           "Interrupt_disableMaster Interrupt_disableGlobal _set_interrupt_priority".split())
+           "Hwi_disable HWI_disable IntMasterDisable Interrupt_disableMaster Interrupt_disableGlobal".split())
+# 우선순위가 정한 값보다 높은 인터럽트는 막지 못하는 함수
+PARTIAL = set("__set_BASEPRI taskENTER_CRITICAL portENTER_CRITICAL vPortEnterCritical vPortRaiseBASEPRI "
+              "ulPortRaiseBASEPRI _set_interrupt_priority".split())
 # SYS/BIOS 함수는 매크로가 펼쳐져 긴 이름이 된다.
-BIOS_LOCK = re.compile(r"^(ti_sysbios|xdc_runtime)_\w*?(Hwi|Swi|Task)_disable\w*$|"
-                       r"^(ti_sysbios_\w*|)Gate(Hwi|Swi|All)_enter\w*$")
+BIOS_LOCK = re.compile(r"^(ti_sysbios|xdc_runtime)_\w*?Hwi_disable\w*$|"
+                       r"^(ti_sysbios_\w*|)Gate(Hwi|All)_enter\w*$")
 BIOS_BLOCK = re.compile(r"^(ti_sysbios_knl_)?Task_sleep\w*$|^TSK_sleep$|^DEVICE_DELAY_US$|^F28x_usDelay$|^SysCtl_delay$")
 # 인터럽트 처리 함수를 인자로 받는 함수
 REGISTER = re.compile(r"^(ti_sysbios_\w*?|)(Hwi|Swi|Timer|Clock)_(create|construct|plug|setFunc)\w*$|"
@@ -207,13 +207,20 @@ def facts(s, target):
             vol = "volatile" in t.q or "_Atomic" in t.q or bool(
                 fl and all("volatile" in z[0].q for z in fl.values()))
             x = s.u.loc(n)
-            acc.append({"n": y.name, "key": (y.name,) if y.linkage == "ext" else (y.name,) + tuple(y.loc),
+            r, ref = s.parent.get(id(n)), None
+            while isinstance(r, A.ArrayRef) and r.subscript is not n:
+                r = s.parent.get(id(r))
+            if fl and isinstance(r, A.StructRef) and r.type == ".":
+                ref = r
+            acc.append({"m": ref.field.name if ref is not None else "",
+                        "mv": ref is not None and "volatile" in s.ex(ref).t.q, "n": y.name, "key": (y.name,) if y.linkage == "ext" else (y.name,) + tuple(y.loc),
                         "loc": y.loc, "def": y.isdef, "at": x, "w": _write(s, n), "vol": vol,
                         "pvol": bool(fl) and any("volatile" in z[0].q for z in fl.values()),
                         "atomic": "_Atomic" in t.q, "const": "const" in t.q, "ptr": y.t.k == "ptr",
                         "big": t.k in ("int", "float", "ptr") and t.bits > target.word, "bits": t.bits})
         funcs.append({"n": f.name, "static": f.static, "isr": f.isr, "calls": calls, "acc": acc,
-                      "locked": any(c[0] in LOCK or BIOS_LOCK.match(c[0]) for c in calls) or _asm_lock(s, f)})
+                      "locked": any(c[0] in LOCK or BIOS_LOCK.match(c[0]) for c in calls) or _asm_lock(s, f),
+                      "partial": any(c[0] in PARTIAL for c in calls)})
     return {"path": s.u.path, "syms": syms, "tags": tags, "funcs": funcs, "handlers": sorted(hand),
             "attrs": {k: sorted(v) for k, v in s.u.attrs.items()},
             "ext_refs": sorted({y.name for y in s.syms if y.linkage == "ext" and y.refs})}
@@ -283,15 +290,17 @@ def run(units, isr_names=(), entries=(), whole=True):
                 add("definition-count", y, "정의가 %d곳에 있다: %s" % (len(defs), nm),
                     LIKELY if weak else SURE)
         at = attrs.get(nm, set())
-        if defs and first["k"] == "var" and nm not in refs_in and not at & {"used", "section"}:
-            add("unused-object", defs[0], nm, full)
+        if defs and first["k"] == "var" and nm not in refs_in:
+            add("unused-object", defs[0], nm, LIKELY if at & {"used", "section"} else full)
         if not defs and whole and len(units) > 1 and nm in refs_in:
             add("definition-count", first, "정의가 보이지 않는다: " + nm, REVIEW)
-        if defs and nm != "main" and nm not in entries and not nm.endswith(ENTRY) and \
-                not at & {"used", "section", "interrupt", "weak"}:
+        if defs and nm != "main" and nm not in entries:
+            vector = nm.endswith(ENTRY) or "interrupt" in at
             home = {i for i, y in us if y["def"]}
             if not refs_in.get(nm, set()) - home and not is_header(defs[0]["loc"][0]):
                 add("could-be-static", defs[0], nm if refs_in.get(nm) else
+                    nm + ": 벡터 표에서만 쓰는 인터럽트 함수로 보인다. static으로 바꾸면 연결되지 않을 수 있으니 "
+                    "허용 사유를 적는 방법도 있다" if vector else
                     nm + ": 점검한 범위에 쓰는 곳이 없다. 다른 곳에서 쓰는지 확인한다", full if refs_in.get(nm) else LIKELY)
 
     for nm, m in tds.items():
@@ -307,7 +316,7 @@ def run(units, isr_names=(), entries=(), whole=True):
             if ls[0][0]["tn"] is None or tuple(ls[0][0]["tn"]) != loc:
                 add("typedef-name-reuse", v[0], nm)
         if not any(y["refs"] for v in ls for y in v):
-            add("unused-type", ls[0][0], nm, LIKELY if is_header(ls[0][0]["loc"][0]) or not whole else SURE)
+            add("unused-type", ls[0][0], nm, SURE if whole else LIKELY)
     for nm, m in tags.items():
         ls = list(m.values())
         if len(ls) > 1:
@@ -318,7 +327,7 @@ def run(units, isr_names=(), entries=(), whole=True):
                 add("tag-name-reuse", y, nm)
                 add("tag-name-reuse", ls[0][0], nm)
         if not any(z["refs"] for v in ls for z in v):
-            add("unused-tag", ls[0][0], nm, LIKELY if is_header(ls[0][0]["loc"][0]) or not whole else SURE)
+            add("unused-tag", ls[0][0], nm, SURE if whole else LIKELY)
     for nm, us in ext.items():
         hit = [y for (loc, k), y in allsym.get(nm, {}).items() if y["link"] != "ext" and k != "typedef"]
         for y in hit:
@@ -449,15 +458,26 @@ def _isr(g, where, add, names):
         if not iw and not any(x["w"] for _, x in a["main"]):
             continue
         if not y["vol"]:
-            add("isr-shared-not-volatile", y, "%s: 인터럽트 쪽 %s와 %s에서 함께 쓴다%s" % (
-                y["n"], a["isr"][0][0]["n"], a["main"][0][0]["n"],
-                "; 일부 멤버에만 volatile이 있다" if y["pvol"] else ""), LIKELY if y["ptr"] or y["pvol"] else SURE)
+            conf, more = LIKELY if y["ptr"] else SURE, ""
+            if y["pvol"]:           # 어느 멤버를 함께 쓰는지 본다
+                p, q = ({x["m"] for _, x in a[k] if not x["mv"]} for k in ("isr", "main"))
+                both = sorted((p & q) - {""})
+                if both:
+                    more = "; volatile이 없는 멤버: " + ", ".join(both)
+                elif ("" in p and q) or ("" in q and p):
+                    conf, more = LIKELY, "; 일부 멤버에만 volatile이 있다"
+                else:
+                    conf = None     # 함께 쓰는 멤버에는 모두 volatile이 있다
+            if conf:
+                add("isr-shared-not-volatile", y, "%s: 인터럽트 쪽 %s와 %s에서 함께 쓴다%s" % (
+                    y["n"], a["isr"][0][0]["n"], a["main"][0][0]["n"], more), conf)
         for f, x in a["main"]:
             if f["locked"] or x["at"][2] or x["atomic"]:
                 continue
+            weak = "; 막은 우선순위보다 높은 인터럽트에서 쓰는지 확인한다" if f["partial"] else ""
             if x["w"] == "rmw" and iw:
-                add("isr-nonatomic-access", None,
-                    "%s를 읽고 바꾸는 사이에 인터럽트가 들어올 수 있다" % x["n"], LIKELY, x["at"][:2])
+                add("isr-nonatomic-access", None, "%s를 읽고 바꾸는 사이에 인터럽트가 들어올 수 있다%s" % (x["n"], weak),
+                    REVIEW if weak else LIKELY, x["at"][:2])
             elif x["big"] and (x["w"] or iw):
-                add("isr-nonatomic-access", None, "%s는 %d비트라 나눠서 읽고 쓴다" % (x["n"], x["bits"]),
-                    LIKELY, x["at"][:2])
+                add("isr-nonatomic-access", None, "%s는 %d비트라 나눠서 읽고 쓴다%s" % (x["n"], x["bits"], weak),
+                    REVIEW if weak else LIKELY, x["at"][:2])

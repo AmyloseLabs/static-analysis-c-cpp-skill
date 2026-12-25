@@ -432,6 +432,17 @@ def plain(tmp):
         bad.append("지원하지 않는 컴파일러를 받아들였다")
     except ValueError:
         pass
+    # SYS/BIOS 패키지 경로
+    x = os.path.join(tmp, "xdc")
+    inc = "${xdc_find:ti/posix/ccs:${ProjName}}"
+    put(x, {"p/.cproject": cproject("C6000_8.3", "6600", {}, (inc,)), "p/a.c": "", "sdk/packages/ti/posix/ccs/x.h": "",
+            "p/Debug/configPkg/compiler.opt": '-I"%s"' % os.path.join(x, "sdk", "packages").replace("\\", "/")})
+    db, v, _ = build.ccs(os.path.join(x, "p", ".cproject"))
+    if v.left or os.path.join(x, "sdk", "packages", "ti", "posix", "ccs") not in list(db.values())[0]:
+        bad.append("xdc_find 경로를 찾지 못했다: %s %s" % (v.left, db))
+    put(x, {"p/Debug/configPkg/compiler.opt": "-DX"})
+    if len(build.ccs(os.path.join(x, "p", ".cproject"))[1].left) != 1:
+        bad.append("찾지 못한 xdc_find를 알리지 않았다")
     # 폴더와 파일마다 다른 옵션, 제외, compile_commands.json
     fo = ID + "C6000_8.3.compilerID.DEFINE"
     ex = ('<fileInfo resourcePath="src/one.c"><tool superClass="%sC6000_8.3.exe.compilerDebug"><option superClass="%s" '
