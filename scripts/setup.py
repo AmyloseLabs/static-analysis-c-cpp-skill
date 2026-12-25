@@ -26,7 +26,7 @@ sys.dont_write_bytecode = True
 from checker import pyc, ti, tools  # noqa: E402
 
 NAME = tools.SKILL
-SKIP = {".git", ".aitemp", "__pycache__", ".c-check", ".gitignore", ".gitattributes"}
+SKIP = {".git", ".aitemp", "docs", "__pycache__", ".c-check", ".gitignore", ".gitattributes"}
 
 
 def catalog():

@@ -1,0 +1,3 @@
+{
+  "flags": ["-mcpu=cortex-m4", "-mthumb"]
+}

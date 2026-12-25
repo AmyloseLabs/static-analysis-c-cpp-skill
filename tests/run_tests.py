@@ -53,6 +53,71 @@ def scan(d, gcc):
     return s
 
 
+KEIL = """<Project><Targets><Target><TargetName>T1</TargetName><TargetOption>
+<TargetCommonOption><Cpu>CPUTYPE("Cortex-M4") CLOCK(1)</Cpu></TargetCommonOption>
+<TargetArmAds><Cads><VariousControls><Define>FROM_PROJECT</Define><IncludePath>.\\inc</IncludePath></VariousControls></Cads>
+</TargetArmAds></TargetOption><Groups><Group><Files><File><FilePath>.\\main.c</FilePath></File></Files></Group></Groups>
+</Target></Targets></Project>
+"""
+IAR = """<project><configuration><name>Debug</name><settings><name>ICCARM</name><data>
+<option><name>CCDefines</name><state>FROM_PROJECT</state></option>
+<option><name>CCIncludePath2</name><state>$PROJ_DIR$\\inc</state></option></data></settings></configuration>
+<file><name>$PROJ_DIR$\\main.c</name></file></project>
+"""
+HEAD = """#include <stdint.h>
+#include "app.h"
+#ifndef FROM_PROJECT
+#error "project options were not read"
+#endif
+static uint32_t ticks;
+"""
+TAIL = """uint32_t app_ticks(void)
+{
+    ticks += 1U;
+    return ticks;
+}
+"""
+VENDOR = {
+    "keil": ("p.uvprojx", KEIL, {}, """__packed struct frame { char kind; int32_t value; };
+__align(8) static uint8_t area[8];
+__irq void timer_entry(void)
+{
+    ticks++;
+}
+__asm int32_t add_one(int32_t a)
+{
+    ADDS r0, r0, #1
+    BX lr
+}
+"""),
+    "iar": ("p.ewp", IAR, {"flags": ["-mcpu=cortex-m4", "-mthumb"]}, """__no_init static uint32_t kept;
+static volatile uint32_t control @ 0x20000100;
+__interrupt void timer_entry(void)
+{
+    ticks++;
+}
+"""),
+}
+
+
+def vendors(tmp, gcc):
+    """Keil과 IAR의 프로젝트 파일과 확장 문법을 읽는지 확인한다. 실제 컴파일러와 비교하지는 않는다."""
+    bad = []
+    for v, (name, proj, cfg, code) in VENDOR.items():
+        d = os.path.join(tmp, v)
+        write(d, "// FILE: %s\n%s// FILE: main.c\n%s%s%s" % (name, proj, HEAD, code, TAIL))
+        os.makedirs(os.path.join(d, "inc"))
+        with open(os.path.join(d, "inc", "app.h"), "w", encoding="utf-8") as f:
+            f.write("#ifndef APP_H\n#define APP_H\nuint32_t app_ticks(void);\n#endif\n")
+        s = engine.Scan(d, cfg, {"jobs": 1, "no_cache": True, "gcc": gcc})
+        s.run([])
+        if not s.complete or s.vendor != v or any(u["lost"] for u in s.units):
+            bad.append("%s 프로젝트를 끝까지 분석하지 못했다: %s" % (v, [(u["notes"], u["lost"]) for u in s.units]))
+        if not any(f.id == "isr-shared-not-volatile" for f in s.findings):
+            bad.append("%s의 인터럽트 함수를 알아보지 못했다" % v)
+    return bad
+
+
 def main():
     gcc = tools.find_gcc()
     if not gcc:
@@ -85,6 +150,7 @@ def main():
         miss = sorted(auto - {c[0] for c in cs})
         if miss:
             bad.append("시험이 없는 자체 점검: " + ", ".join(miss))
+        bad += vendors(tmp, gcc)
         # 억제 주석, 기준선, 종료 코드
         d = os.path.join(tmp, "cli")
         write(d, "int f(void);\nint f(void)\n{\n    int r = 010; /* c-check: allow octal-constant 시험용 */\n"
