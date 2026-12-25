@@ -1,6 +1,6 @@
 # 번호 대응표
 
-자체 점검 ID를 코딩 표준의 번호와 연결하는 CSV 파일이다. 공개 저장소에는 넣지 않고 회사 안에서 관리한다.
+자체 점검 ID를 코딩 표준의 번호와 연결하는 CSV 파일이다. 공개 저장소에는 넣지 않고 비공개로 관리한다.
 
 위치: `%LOCALAPPDATA%\static-analysis-c-cpp-skill\rulepack\map.csv` (다른 곳에 두면 `--rulepack`이나 환경 변수 `C_CHECK_RULEPACK`으로 지정)
 

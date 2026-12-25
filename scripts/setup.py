@@ -87,7 +87,7 @@ def fetch(url, dst):
     if c and subprocess.call([c, "-sSfL", "--retry", "2", "--proxy-anyauth", "--proxy-user", ":", "-o", dst,
                               url]) == 0:
         return
-    raise OSError("내려받지 못했다: %s (%s). 회사 프록시나 방화벽에서 이 주소를 막는지 확인한다" % (url, first))
+    raise OSError("내려받지 못했다: %s (%s). 프록시나 방화벽에서 이 주소를 막는지 확인한다" % (url, first))
 
 
 def inside(x):

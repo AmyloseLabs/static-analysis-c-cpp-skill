@@ -72,18 +72,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <받은 폴더>\scripts\setu
 그다음 VS Code에서 **새 채팅**을 열고 `/`를 입력해 `static-analysis-c-cpp-skill`이 보이는지 확인한다. VS Code 1.109.3 이상이 필요하다. 보이지 않으면:
 
 1. VS Code 버전과 `chat.useAgentSkills` 설정을 확인한다.
-2. 명령 팔레트에서 `Developer: Policy Diagnostics`를 실행해 회사 정책(`ChatStrictPluginOnlyCustomization` 등)이 스킬을 막는지 본다.
+2. 명령 팔레트에서 `Developer: Policy Diagnostics`를 실행해 조직 정책(`ChatStrictPluginOnlyCustomization` 등)이 스킬을 막는지 본다.
 3. 정책이 막고 있으면 우회하지 않고 관리자에게 문의하도록 안내한다.
 
 ## 6. 번호 대응표 (있는 경우)
 
-회사에서 따로 받은 `rulepack` 폴더가 있으면 `%LOCALAPPDATA%\static-analysis-c-cpp-skill\rulepack`에 복사한다. 공개 저장소에는 들어 있지 않다. 없어도 점검은 된다.
+직접 준비한 `rulepack` 폴더가 있으면 `%LOCALAPPDATA%\static-analysis-c-cpp-skill\rulepack`에 복사한다. 공개 저장소에는 들어 있지 않다. 없어도 점검은 된다.
 
 **MISRA 문서(PDF 등)는 AI가 읽는 폴더에 두지 않는다.** 온라인 판매 약관이 문서 내용을 AI가 처리하는 것을 금지한다.
 
 ## 스크립트 실행이 막혀 있을 때
 
-회사 정책으로 PowerShell 스크립트를 실행할 수 없으면 우회하지 않는다. Python이 있으면 `python <받은 폴더>\scripts\setup.py check`처럼 같은 명령을 쓸 수 있다. Python도 없으면 사용자나 관리자가 [data/tools.json](data/tools.json)의 주소에서 직접 받아 설치한다.
+PC 정책으로 PowerShell 스크립트를 실행할 수 없으면 우회하지 않는다. Python이 있으면 `python <받은 폴더>\scripts\setup.py check`처럼 같은 명령을 쓸 수 있다. Python도 없으면 사용자나 관리자가 [data/tools.json](data/tools.json)의 주소에서 직접 받아 설치한다.
 
 ## 갱신과 제거
 

@@ -1,13 +1,13 @@
 ---
 name: static-analysis-c-cpp-skill
-description: 임베디드 C 코드를 작성하는 동안 정적분석으로 점검하고 고친 뒤 다시 점검한다. MISRA C, CWE 관점의 사전 점검, 코딩 규칙 위반 확인, 위반 수정, 규칙에 맞는 C 코드 작성, 인터럽트 공유 변수 점검, 유료 정적분석 도구에 넣기 전 정리를 요청할 때 사용한다. gcc, Keil, IAR 프로젝트를 읽는다. 현재는 C만 지원하고 C++ 파일은 점검하지 않는다. Static analysis pre-check for embedded C - use when asked to check, lint, review or fix C code for MISRA C or CWE style issues, to write compliant C, to check ISR-shared variables, or to clean up code before running a commercial analyzer. Supports gcc, Keil and IAR projects. C only for now.
+description: 임베디드 C 코드를 작성하는 동안 정적분석으로 점검하고 고친 뒤 다시 점검한다. MISRA C, CWE 관점의 사전 점검, 코딩 규칙 위반 확인, 위반 수정, 규칙에 맞는 C 코드 작성, 인터럽트 공유 변수 점검, 검증받은 유료 정적분석 도구에 넣기 전 정리를 요청할 때 사용한다. gcc, Keil, IAR 프로젝트를 읽는다. 현재는 C만 지원하고 C++ 파일은 점검하지 않는다. Static analysis pre-check for embedded C - use when asked to check, lint, review or fix C code for MISRA C or CWE style issues, to write compliant C, to check ISR-shared variables, or to clean up code before running a qualified commercial analyzer. Supports gcc, Keil and IAR projects. C only for now.
 license: MIT
 compatibility: Windows, Python 3.8+, arm-none-eabi-gcc. clang-tidy is recommended. Run scripts/setup.ps1 check first.
 ---
 
 # 임베디드 C 사전 점검
 
-목적은 **코드를 짜는 동안 위반을 미리 없애는 것**이다. 최종 판정은 회사의 유료 정적분석 도구가 한다.
+목적은 **코드를 짜는 동안 위반을 미리 없애는 것**이다. 이 스킬은 검증받은 도구가 아니다. 최종 판정은 **실제 검증받은 유료 정적분석 도구**로 한다.
 
 `<skill>`은 이 파일이 있는 폴더의 절대 경로다. 명령은 점검할 프로젝트 폴더에서 실행한다.
 
@@ -75,10 +75,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <skill>\scripts\setup.ps1 ch
 도구로 판정할 수 없는 항목은 [references/ai-review.md](references/ai-review.md)를 따라 검토한다. 다음 경우에 한다.
 
 - 사용자가 자세한 검토를 요청했을 때
-- 유료 도구에 넣기 전 마지막 점검
+- 검증받은 유료 도구에 넣기 전 마지막 점검
 - 인터럽트, DMA, 여러 태스크가 함께 쓰는 데이터를 고쳤을 때
 
-## 유료 도구에 넣기 전
+## 검증받은 유료 도구에 넣기 전
 
 1. `python <skill>\scripts\scan.py`로 전체를 점검한다(`--fast`를 쓰지 않는다).
 2. 위반을 모두 고치거나 허용 사유를 적는다.
