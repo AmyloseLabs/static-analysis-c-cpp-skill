@@ -134,6 +134,61 @@ def vendors(tmp, gcc):
     return bad
 
 
+def macros(tmp, gcc):
+    """헤더의 쓰지 않는 매크로: 10개부터 묶고, 일부만 점검할 때는 판정하지 않는다."""
+    bad = []
+    d = os.path.join(tmp, "macros")
+
+    def head(n, k):
+        return "// FILE: %s.h\n#ifndef %s_H\n#define %s_H\n%s#define %s_USED 1\n#endif\n" % (
+            n, n.upper(), n.upper(), "".join("#define %s_%d %d\n" % (n.upper(), i, i) for i in range(k)), n.upper())
+    write(d, head("nine", 9) + head("ten", 10) + '// FILE: a.c\n#include "nine.h"\n#include "ten.h"\n' +
+          "".join("#define LOCAL_%d %d\n" % (i, i) for i in range(11)) + "static int a = NINE_USED + TEN_USED;\n")
+
+    def go(*a):
+        subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "scan.py"), "--root", d, "--gcc", gcc, "--fast"] +
+                       list(a), stdout=subprocess.PIPE)
+        with open(os.path.join(d, ".c-check", "result.json"), encoding="utf-8") as f:
+            r = json.load(f)
+        c = {}
+        for x in r["findings"]:
+            if x["check"] == "unused-macro":
+                c.setdefault(x["file"], []).append(x)
+        return r, c
+    r, c = go()
+    if [len(c.get(x, [])) for x in ("nine.h", "ten.h", "a.c")] != [9, 1, 11]:
+        bad.append("쓰지 않는 매크로를 잘못 묶었다: %s" % {k: len(v) for k, v in c.items()})
+    elif "10개 (전체 11개)" not in c["ten.h"][0]["detail"] or c["ten.h"][0]["line"] != 1:
+        bad.append("묶은 매크로의 개수나 위치가 틀렸다: %s" % c["ten.h"][0])
+    with open(os.path.join(d, ".c-check", "unused-macros.csv"), encoding="utf-8-sig") as f:
+        t = f.read().split()
+    if t != ["file,line,macro"] + ["ten.h,%d,TEN_%d" % (i + 3, i) for i in range(10)]:
+        bad.append("묶은 매크로의 목록이 틀렸다: %s" % t)
+    r, c = go(os.path.join(d, "a.c"))
+    if set(c) != {"a.c"} or not any("19개를 판정하지 않았다" in x for x in r["notes"]) or \
+            r["coverage"]["unused-macro"]["status"] == "점검함":
+        bad.append("일부만 점검할 때 헤더의 매크로를 판정했다: %s %s" % (list(c), r["notes"]))
+    return bad
+
+
+def stable(tmp, gcc):
+    """한 줄에 매크로가 여럿이어도 실행할 때마다 같은 곳에 지적을 붙인다. 아니면 기준선이 어긋난다."""
+    d = os.path.join(tmp, "stable")
+    names = ["M_%s" % x for x in "ABCDEFGH"]
+    write(d, "".join("#define %s %d\n" % (n, 11 + i) for i, n in enumerate(names)) + "unsigned f(unsigned x);\n"
+          "unsigned f(unsigned x)\n{\n" + "    x |= (%s);\n" % " | ".join(names) * 4 + "    return x;\n}\n")
+    seen = set()
+    for seed in "0123":
+        subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "scan.py"), "--root", d, "--gcc", gcc, "--fast"],
+                       stdout=subprocess.PIPE, env=dict(os.environ, PYTHONHASHSEED=seed))
+        with open(os.path.join(d, ".c-check", "result.json"), encoding="utf-8") as f:
+            fs = json.load(f)["findings"]
+        if not any("펼친" in x["detail"] for x in fs):
+            return ["매크로로 묶인 지적이 없어 순서를 확인하지 못했다"]
+        seen.add(tuple(sorted(x["fingerprint"] for x in fs)))
+    return ["실행할 때마다 지적이 달라진다"] if len(seen) != 1 else []
+
+
 def main():
     gcc = tools.find_gcc()
     if not gcc:
@@ -150,7 +205,10 @@ def main():
                 write(d, t)
                 jobs.append((cid, k, d))
         with cf.ThreadPoolExecutor(max(2, (os.cpu_count() or 4))) as ex:
+            more = [ex.submit(f, tmp, gcc) for f in (vendors, macros, stable)]
             res = list(ex.map(lambda j: scan(j[2], gcc), jobs))
+            for f in more:
+                bad += f.result()
         for (cid, k, d), s in zip(jobs, res):
             n += 1
             hit = any(f.id == cid for f in s.findings)
@@ -166,7 +224,6 @@ def main():
         miss = sorted(auto - {c[0] for c in cs})
         if miss:
             bad.append("시험이 없는 자체 점검: " + ", ".join(miss))
-        bad += vendors(tmp, gcc)
         # 억제 주석, 기준선, 종료 코드
         d = os.path.join(tmp, "cli")
         write(d, "int f(void);\nint f(void)\n{\n    int r = 010; /* c-check: allow octal-constant 시험용 */\n"

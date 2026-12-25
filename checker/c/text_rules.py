@@ -516,9 +516,16 @@ def _decl_star(ts, i):
     return before in (";", "{", "}") and len(seq) >= 1 and seq[0] not in ("return", "case", "else")
 
 
-def project(sources):
-    """여러 파일을 함께 봐야 하는 전처리기 점검."""
+GROUP = 10          # 한 헤더에서 쓰지 않는 매크로가 이만큼이면 한 건으로 묶는다
+
+
+def project(sources, whole=True):
+    """여러 파일을 함께 봐야 하는 전처리기 점검. (지적, 묶은 매크로, 판정하지 않은 헤더 매크로 수)
+
+    whole이 아니면 점검하지 않은 파일에서 쓸 수 있으므로 헤더의 매크로는 판정하지 않는다.
+    """
     out, uses, defs, guards = [], {}, [], {}
+    idle, total, skipped = {}, {}, 0
     for s in sources:
         g = guard_name(s)
         if is_header(s.path):
@@ -542,14 +549,28 @@ def project(sources):
                 defs.append((s, n, p))
     seen = {}
     for s, n, p in defs:
+        total[s.path] = total.get(s.path, 0) + 1
         if n.text not in uses:
-            out.append(Finding("unused-macro", s.path, n.line, n.text,
-                               LIKELY if is_header(s.path) else SURE, n.col))
+            if not is_header(s.path):
+                out.append(Finding("unused-macro", s.path, n.line, n.text, SURE, n.col))
+            elif whole:
+                idle.setdefault(s.path, []).append((s, n))
+            else:
+                skipped += 1
         k = n.text[:63]
         o = seen.setdefault(k, n.text)
         if o != n.text:
             out.append(Finding("macro-name-clash", s.path, n.line, "%s, %s" % (o, n.text), SURE, n.col))
-    return out
+    listed = []
+    for p, v in idle.items():
+        if len(v) < GROUP:
+            out += [Finding("unused-macro", p, n.line, n.text, LIKELY, n.col) for _, n in v]
+            continue
+        # 매크로가 늘거나 줄어도 같은 지적으로 보이도록 파일의 첫 지시문에 붙인다.
+        out.append(Finding("unused-macro", p, v[0][0].directives[0][0].line,
+                           "쓰지 않는 매크로 %d개 (전체 %d개). 이름은 unused-macros.csv에 있다" % (len(v), total[p]), LIKELY))
+        listed += [(p, n.line, n.text) for _, n in v]
+    return out, listed, skipped
 
 
 def macro_index(sources):

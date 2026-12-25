@@ -53,6 +53,11 @@ def save(s, out, pack, edition, meta):
         w = csv.DictWriter(f, k)
         w.writeheader()
         w.writerows(rs)
+    if s.whole and "unused-macro" not in s.cfg.get("disable", []):
+        with open(os.path.join(out, "unused-macros.csv"), "w", encoding="utf-8-sig", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["file", "line", "macro"])
+            w.writerows([rel(s, p), l, n] for p, l, n in s.idle_macros)
     with open(os.path.join(out, "result.sarif"), "w", encoding="utf-8") as f:
         json.dump(sarif(s, rs), f, ensure_ascii=False, indent=1)
     with open(os.path.join(out, "report.md"), "w", encoding="utf-8") as f:
@@ -136,7 +141,7 @@ def markdown(s, rs, cov, pack, edition):
     o += ["## 점검 현황", "", "| 상태 | 점검 수 |", "|---|---|"]
     cc = collections.Counter(a for a, _ in cov.values())
     o += ["| %s | %d |" % x for x in cc.most_common()] + [""]
-    for st in ("점검 안 함", "일부 도구로만 점검", "AI 검토 필요", "일부 점검, AI 검토 필요", "사람 확인 필요"):
+    for st in ("점검 안 함", "일부 도구로만 점검", "헤더는 전체 점검에서만 확인", "AI 검토 필요", "일부 점검, AI 검토 필요", "사람 확인 필요"):
         v = [i for i, (a, _) in cov.items() if a == st]
         if v:
             o += ["- **%s**: %s" % (st, ", ".join(v))]

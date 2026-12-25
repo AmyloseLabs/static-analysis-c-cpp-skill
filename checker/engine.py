@@ -532,7 +532,11 @@ class Scan(object):
                 known[m.text] = p is not None
         for s in texts.values():
             fs += text_rules.run(s, self.target, known)
-        fs += text_rules.project(list(texts.values()))
+        x, self.idle_macros, skipped = text_rules.project(list(texts.values()), self.whole)
+        fs += x
+        self.macro_part = bool(skipped)
+        if skipped:
+            self.notes.append("헤더에서 쓰지 않는 매크로는 전체 점검에서만 확인한다. 이번에는 %d개를 판정하지 않았다" % skipped)
         for u in self.units:
             fs += u["findings"]
         fx = [u["facts"] for u in self.units if u["facts"]]
@@ -625,10 +629,11 @@ class Scan(object):
                     on.setdefault((p, x.line), set()).add(x.text)
         grp = {}
         for f in fs:
-            for m in on.get((f.file, f.line), ()):
+            for m in sorted(on.get((f.file, f.line), ())):
                 grp.setdefault((m, f.id, f.msg), {})[(f.file, f.line)] = f
         gone, new = set(), []
-        for (m, i, msg), at in sorted(grp.items(), key=lambda x: -len(x[1])):
+        for (m, i, msg), at in sorted(
+                grp.items(), key=lambda x: (-len(x[1]), x[0])):       # 실행할 때마다 같은 매크로를 고른다
             left = {k: f for k, f in at.items() if id(f) not in gone}
             if len(left) >= 3 and len(at) >= 0.7 * len(uses[m]):
                 f = next(iter(left.values()))
@@ -679,6 +684,8 @@ class Scan(object):
                 st = "끔"
             elif by and "ai" in need:
                 st = "일부 점검, AI 검토 필요"
+            elif i == "unused-macro" and self.macro_part:
+                st = "헤더는 전체 점검에서만 확인"
             elif by and lack:
                 st = "일부 도구로만 점검"
             elif by:

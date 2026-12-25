@@ -178,7 +178,7 @@ python scripts\scan.py --save-baseline             지금 상태를 기준선으
 python scripts\scan.py --new                       기준선 뒤에 새로 생긴 것만
 ```
 
-결과는 프로젝트의 `.c-check` 폴더에 저장됩니다: `report.md`(사람용), `result.csv`, `result.json`, `result.sarif`.
+결과는 프로젝트의 `.c-check` 폴더에 저장됩니다: `report.md`(사람용), `result.csv`, `result.json`, `result.sarif`, `unused-macros.csv`(헤더의 쓰지 않는 매크로 목록).
 
 | 종료 코드 | 뜻 |
 |---|---|
