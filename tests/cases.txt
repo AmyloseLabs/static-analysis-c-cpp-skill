@@ -1032,6 +1032,24 @@ void f(void) { while ((reg & 1U) == 0U) { } }
 -- good
 extern volatile unsigned reg;
 void f(void) { unsigned n = 9U; while (((reg & 1U) == 0U) && (n > 0U)) { n--; } }
+== unbounded-wait
+#define SR (*(volatile unsigned *)0x40001000U)
+void f(void) { while ((SR & 1U) != 0U) { } }
+-- good
+#define SR (*(volatile unsigned *)0x40001000U)
+void f(void) { unsigned n = 9U; while (((SR & 1U) != 0U) && (n > 0U)) { n--; } }
+== unbounded-wait
+struct dev { unsigned lsr; };
+void f(volatile struct dev *d) { while ((d->lsr & 1U) == 0U) { } }
+-- good
+struct dev { unsigned cnt; };
+void f(volatile struct dev *d) { while (d->cnt < 100U) { } }
+== unbounded-wait
+struct dev { unsigned st[2]; };
+void f(volatile struct dev *d) { unsigned b; do { b = (d->st[1] >> 3U) & 1U; } while (b == 1U); }
+-- good
+struct dev { unsigned st[2]; };
+void f(volatile struct dev *d) { unsigned b; unsigned n = 0U; do { b = d->st[1] & 1U; n++; } while ((b == 1U) && (n < 9U)); }
 == sizeof-pointer
 #include <string.h>
 void f(int *p) { (void)memset(p, 0, sizeof(p)); }

@@ -525,8 +525,36 @@ class AstRules(object):
         empty = isinstance(body, A.EmptyStatement) or (isinstance(body, A.Compound) and all(
             isinstance(i, (A.EmptyStatement, A.Pragma)) or
             (isinstance(i, A.Cast) and isinstance(i.expr, A.Constant)) for i in body.block_items or []))
-        if empty and self.effect(n.cond) is not None and not any(True for _ in mods(n.cond)):
+        if any(True for _ in mods(n.cond)):
+            return
+        if empty and self.effect(n.cond) is not None:
             self.add("unbounded-wait", n, "", LIKELY)
+        elif (empty and self.register(n.cond)) or self.polled(n):
+            self.add("unbounded-wait", n, "레지스터 값만 기다린다", LIKELY)
+
+    def register(self, n):
+        """포인터나 구조체로 volatile 값을 읽고, 시간 비교처럼 끝이 있는 조건이 아닌가."""
+        hit = False
+        for x in walk(n):
+            if isinstance(x, A.FuncCall) or (isinstance(x, A.BinaryOp) and x.op in ("<", ">", "<=", ">=")):
+                return False
+            if isinstance(x, (A.StructRef, A.ArrayRef)) or (isinstance(x, A.UnaryOp) and x.op == "*"):
+                hit = hit or "volatile" in self.s.ex(x).t.q
+        return hit
+
+    def polled(self, n):
+        """본문이 레지스터를 변수에 읽는 일만 하고, 조건은 그 변수만 보는 반복."""
+        body = n.stmt.block_items if isinstance(n.stmt, A.Compound) else [n.stmt]
+        names = set()
+        for i in body or []:
+            if not (isinstance(i, A.Assignment) and i.op == "=" and isinstance(i.lvalue, A.ID) and
+                    self.register(i.rvalue)) or any(True for _ in mods(i.rvalue)):
+                return False
+            names.add(i.lvalue.name)
+        if any(isinstance(x, A.BinaryOp) and x.op in ("<", ">", "<=", ">=") for x in walk(n.cond)):
+            return False
+        used = {x.name for x in walk(n.cond) if isinstance(x, A.ID)}
+        return bool(used) and used <= names
 
     def forloop(self, n):
         s = self.s

@@ -69,7 +69,18 @@ HEAD = """#include <stdint.h>
 #ifndef FROM_PROJECT
 #error "project options were not read"
 #endif
+#include <stdbool.h>
 static uint32_t ticks;
+extern bool g_ready;
+bool g_ready = false;
+static const bool g_flags[2] = { true, false };
+bool next_state(void);
+bool next_state(void)
+{
+    static bool state = false;
+    state = !state;
+    return state && g_flags[0];
+}
 """
 TAIL = """int32_t no_value(int32_t a);
 int32_t no_value(int32_t a)

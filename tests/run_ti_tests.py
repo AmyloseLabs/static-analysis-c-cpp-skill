@@ -194,6 +194,16 @@ uint32_t app_locked(void)
 FAULT = """#include <stdlib.h>
 #include <stdbool.h>
 #include "app.h"
+static bool s_ready = false;
+static const bool s_flags[2] = { true, false };
+bool next_state(void);
+bool next_state(void)
+{
+    static bool state = false;
+    s_ready = !s_ready;
+    state = !state;
+    return state && s_ready && s_flags[0];
+}
 int32_t fault_mixed(uint32_t a, int32_t b)
 {
     int32_t r = 0;

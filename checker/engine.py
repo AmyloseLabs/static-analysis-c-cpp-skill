@@ -186,8 +186,7 @@ def _converted(job, res, path):
     """확장 문법을 바꾼 전처리 결과를 파일로 쓴다. (파일, 줄마다의 원래 위치)"""
     t = os.path.join(job.cache, hashlib.md5(path.encode("utf-8")).hexdigest() + ".i")
     os.makedirs(job.cache, exist_ok=True)
-    last, o = (None, -1), ["typedef int __cc_unknown_t; extern __cc_unknown_t __cc_unknown_v; "
-                           "extern _Bool __cc_true, __cc_false;"]
+    last, o = (None, -1), ["typedef int __cc_unknown_t; extern __cc_unknown_t __cc_unknown_v;"]
     at = [(res["path"], 0)]
     for (f, l), x in zip(res["map"], res["pp"].split("\n")):
         if not x.strip():
@@ -195,7 +194,8 @@ def _converted(job, res, path):
         if (f, l) != (last[0], last[1] + 1):
             o.append('# %d "%s"' % (l, f))
             at.append((f, l))
-        o.append(x)
+        # 정적 변수의 초깃값에도 쓰이므로 상수로 되돌린다.
+        o.append(re.sub(r"\b__cc_(true|false)\b", lambda m: "((_Bool)%d)" % (m.group(1) == "true"), x))
         at.append((f, l))
         last = (f, l)
     with open(t, "w", encoding="utf-8") as g:
