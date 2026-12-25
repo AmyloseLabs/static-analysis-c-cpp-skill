@@ -478,7 +478,7 @@ class TypeRules(object):
                 x = s.ex(a[0])
                 if x.v is None and (x.e.cat == "char" or (x.e.cat == "signed" and x.e.rank < 3)):
                     self.add("ctype-argument", n, nm)
-                elif x.v is not None and not (-1 <= x.v <= 255):
+                elif x.v is not None and not (-1 <= x.v < 1 << s.tg.char):
                     self.add("ctype-argument", n, nm)
             if nm in MEM and len(a) >= 2:
                 p, q = s.decay(s.ex(_strip(a[0])).t), s.decay(s.ex(_strip(a[1])).t)

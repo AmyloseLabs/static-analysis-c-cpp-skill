@@ -149,7 +149,29 @@ def parse(text, cwd, files):
 PATH_IDS = {h[0] for k, h in GCC.items() if k.startswith("analyzer")}
 
 
-def gcc(exe, src, flags, cwd, analyzer, pre=False, timeout=180):
+# char나 int의 크기가 다른 gcc로 대신 분석할 때도 믿을 수 있는 경고. 확실하지 않으므로 "의심"으로 낮춘다.
+SIZELESS = set("implicit-int return-type return-mismatch uninitialized maybe-uninitialized sequence-point "
+               "bool-compare logical-op duplicated-cond duplicated-branches misleading-indentation dangling-else "
+               "empty-body strict-prototypes old-style-definition old-style-declaration implicit-fallthrough "
+               "div-by-zero return-local-addr dangling-pointer unused-comparison undef".split())
+
+
+def substitute(fs):
+    """크기가 다른 컴파일러의 결과에서 크기에 좌우되지 않는 것만 남긴다."""
+    out = []
+    for f in fs:
+        k = re.sub(r"^gcc -W(?:error=)?|=\d*$|=$", "", f.tool)
+        if f.id in ("compile-error", "syntax-error"):
+            continue
+        if not f.tool.startswith("clang-tidy") and k not in SIZELESS and not (
+                k.startswith("analyzer-") and not re.search("bounds|size|overlap|allocation|offset", k)):
+            continue
+        f.conf = LIKELY if f.conf == SURE else f.conf
+        out.append(f)
+    return out
+
+
+def gcc(exe, src, flags, cwd, analyzer, pre=False, timeout=180, extra=()):
     """(지적 목록, 실패 설명 목록)"""
     out, bad = [], []
     # 프로젝트의 경고 억제·오류 전환 옵션이 점검 결과를 바꾸지 않게 한다.
@@ -157,7 +179,7 @@ def gcc(exe, src, flags, cwd, analyzer, pre=False, timeout=180):
     base = [exe] + ([] if pre else flags) + (
         [f for f in flags if f.startswith(("-m", "-std", "-f"))] if pre else []) + \
         ["-fno-diagnostics-show-caret", "-fdiagnostics-color=never"]
-    base += ["-x", "cpp-output"] if pre else []
+    base += list(extra) + (["-x", "cpp-output"] if pre else [])
     runs = [("gcc", base + ["-O2"] + WARN)]
     if analyzer:
         runs.append(("gcc -fanalyzer", base + ["-O0", "-w", "-fanalyzer", "-fdiagnostics-path-format=none"]))
@@ -196,7 +218,8 @@ def tidy_checks(exe):
     return [k for k in TIDY if TIDY[k] and k in have]
 
 
-def tidy(exe, src, flags, sysinc, cwd, checks, triple, timeout=240):
+def tidy(exe, src, flags, sysinc, cwd, checks, triple, timeout=240, where=None):
+    """where: 변환한 파일을 줄 때, 그 파일의 줄 번호를 원래 (파일, 줄)로 바꾸는 목록."""
     if not checks:
         return [], ["clang-tidy에서 쓸 수 있는 검사가 없다"]
     fl = [f for f in flags if not re.match(r"^-m(?:thumb-interwork|no-|tune|specs|abi=aapcs|slow)|^-specs", f)]
@@ -212,6 +235,9 @@ def tidy(exe, src, flags, sysinc, cwd, checks, triple, timeout=240):
     if c != 0 and not any("error" in d[3] for d in ds):
         bad.append("clang-tidy 실행 실패: 종료 코드 %d %s" % (c, e.strip()[-120:]))
     for p, l, col, kind, msg, name, cwe in ds:
+        if where is not None:
+            p, l = where[l - 1] if 0 < l <= len(where) else (p, l)
+            col = 0
         if name.startswith("clang-diagnostic") or "error" in kind:
             if not bad:
                 bad.append("clang-tidy: %s:%d: %s" % (os.path.basename(p), l, msg[:120]))

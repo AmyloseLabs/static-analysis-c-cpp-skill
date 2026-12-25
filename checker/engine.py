@@ -10,7 +10,7 @@ import pickle
 import re
 import sys
 
-from . import build, external, tools
+from . import build, external, ti, tools
 from .common import LIKELY, REVIEW, SURE, Finding, Target, load_checks
 from .pyc import ROOT, VERSION
 
@@ -61,7 +61,17 @@ def analyze(job, path, flags):
         res["notes"].append("gcc가 없어 전처리 전 원본만 점검했다")
         res["files"] = [res["path"]]
         return res
-    c, pp, err = tools.run([job.gcc] + job.flags + fl + ["-E", "-dD", path], 120, cwd=cwd)
+    if job.ti is not None:
+        t = job.ti.get(tuple(ti.split(flags)[0]))
+        if not t:
+            res["notes"].append("전처리 실패: TI 컴파일러로 준비하지 못했다")
+            res["files"] = [res["path"]]
+            return res
+        cmd = [job.gcc] + ti.pp_flags(job.ticc, t[0], flags, lambda p: _under(job.sysinc, p)) + ["-E", "-dD", path]
+        job.target = t[1]
+    else:
+        cmd = [job.gcc] + job.flags + fl + ["-E", "-dD", path]
+    c, pp, err = tools.run(cmd, 120, cwd=cwd)
     if c is None or c != 0:
         m = re.search(r"(?:fatal )?error: (.*)", err)
         res["notes"].append("전처리 실패: " + (m.group(1) if m else err.strip()[:160]))
@@ -94,7 +104,7 @@ def analyze(job, path, flags):
         except (OSError, pickle.PickleError, EOFError, AttributeError, ImportError):
             pass
     _self(job, res, pp, seen, files)
-    _tools(job, res, path, fl, cwd)
+    (_ti_tools if job.ti is not None else _tools)(job, res, path, fl if job.ti is None else flags, cwd)
     # 시간 초과처럼 다시 하면 될 수 있는 실패는 저장하지 않는다.
     fatal = any("전처리 실패" in n or "실행 실패" in n for n in res["notes"])
     if not fatal and job.use_cache:
@@ -109,9 +119,14 @@ def analyze(job, path, flags):
     return res
 
 
+def _under(dirs, p):
+    q = norm(p).lower() + "/"
+    return any(q.startswith(x) for x in dirs)
+
+
 def is_sys(job, p):
     q = norm(p).lower()
-    return any(q.startswith(x) for x in job.sysinc) or q.startswith(norm(COMPAT).lower()) or \
+    return _under(job.sysinc, p) or q.startswith(norm(COMPAT).lower()) or \
         _excluded(p, job.exclude, job.root)
 
 
@@ -134,7 +149,8 @@ def _self(job, res, pp, seen, files):
     pp = re.sub(r'^(# \d+ )"((?:\\.|[^"\\])*)"(.*)$', fix, pp, flags=re.M)
     out = []
     try:
-        u = front.load(res["path"], pp, lambda p: is_sys(job, p) or p.startswith("<"), raw)
+        u = front.load(res["path"], pp, lambda p: is_sys(job, p) or p.startswith("<"), raw,
+                       job.words)
         s = sema.Sema(u, job.target)
         type_rules.TypeRules(s, out).run()
         mac = {}
@@ -166,24 +182,81 @@ def _self(job, res, pp, seen, files):
     res["findings"] += out
 
 
+def _converted(job, res, path):
+    """확장 문법을 바꾼 전처리 결과를 파일로 쓴다. (파일, 줄마다의 원래 위치)"""
+    t = os.path.join(job.cache, hashlib.md5(path.encode("utf-8")).hexdigest() + ".i")
+    os.makedirs(job.cache, exist_ok=True)
+    last, o = (None, -1), ["typedef int __cc_unknown_t; extern __cc_unknown_t __cc_unknown_v; "
+                           "extern _Bool __cc_true, __cc_false;"]
+    at = [(res["path"], 0)]
+    for (f, l), x in zip(res["map"], res["pp"].split("\n")):
+        if not x.strip():
+            continue
+        if (f, l) != (last[0], last[1] + 1):
+            o.append('# %d "%s"' % (l, f))
+            at.append((f, l))
+        o.append(x)
+        at.append((f, l))
+        last = (f, l)
+    with open(t, "w", encoding="utf-8") as g:
+        g.write("\n".join(o) + "\n")
+    return t, at
+
+
+def _ti_tools(job, res, path, fl, cwd):
+    """TI 컴파일러의 경고를 읽고, gcc와 clang-tidy에는 변환한 코드를 준다."""
+    f, bad = ti.compile(job.ticc, fl, path, job.cache, cwd)
+    res["ran"].append("ti")
+    if res.get("pp"):
+        res["pp"] = re.sub(r"\b__int128\b", "long long", res["pp"])
+        src, at = _converted(job, res, path)
+        mac = job.ti[tuple(ti.split(fl)[0])][2]
+        gf = ti.gcc_flags(job.vendor, mac)
+        g, b = external.gcc(job.gcc, src, gf, cwd, job.analyzer and not job.fast, True,
+                            extra=["-Wno-error=implicit-function-declaration", "-Wno-error=int-conversion",
+                                   "-Wno-error=incompatible-pointer-types", "-Wno-builtin-declaration-mismatch"])
+        g = [x for x in g if x.id != "implicit-function"]       # TI 컴파일러가 내장 함수까지 알고 판정한다
+        small, ran = job.vendor in ti.INT16, ["gcc"]
+        if job.analyzer and not job.fast:
+            ran.append("analyzer")
+
+        def skipped(b, name):
+            """TI로는 컴파일되는데 자료형 크기가 다른 대신 분석에서만 실패했으면 분석 실패가 아니라 건너뜀이다."""
+            if small and b and not bad:
+                return ["참고: 자료형 크기가 달라 %s로 대신 분석하지 못했다" % name], True
+            return b, False
+        b, no = skipped(b, "gcc")
+        res["ran"] += [] if no else ran
+        g = [] if no else g
+        if job.tidy and not job.fast:
+            cf_ = ["-x", "cpp-output", "-std=gnu11"] + [x for x in gf if x[:2] == "-f" and (
+                not small or x.endswith("signed-char"))] + ([] if small else [x for x in gf if x[:2] == "-m"])
+            h, b2 = external.tidy(job.tidy, src, cf_, [], cwd, job.checks,
+                                  "msp430" if small else "arm-none-eabi", where=at)
+            b2, no = skipped(b2, "clang-tidy")
+            g += [] if no else h
+            b += b2
+            res["ran"] += [] if no else ["tidy"]
+        if job.vendor in ti.INT16:
+            exact = [x for x in g if x.tool.startswith("clang-tidy")] if job.vendor == "ti-msp430" else []
+            g = exact + external.substitute([x for x in g if x not in exact])
+        f += g
+        bad += b
+    res.pop("pp", None)
+    res.pop("map", None)
+    for x in f:
+        if x.id in external.NOISY and x.tool.startswith("gcc") and res["ok"] and not res["lost"]:
+            continue
+        if not is_sys(job, x.file):
+            res["findings"].append(x)
+    res["notes"] += bad
+
+
 def _tools(job, res, path, fl, cwd):
     src, pre = path, False
     if job.vendor != "gcc" and res.get("pp"):
         # 확장 문법을 바꾼 전처리 결과를 gcc에 준다.
-        t = os.path.join(job.cache, hashlib.md5(path.encode("utf-8")).hexdigest() + ".i")
-        os.makedirs(job.cache, exist_ok=True)
-        last, o = (None, -1), ["typedef int __cc_unknown_t; extern __cc_unknown_t __cc_unknown_v; "
-                               "extern _Bool __cc_true, __cc_false;"]
-        for (f, l), x in zip(res["map"], res["pp"].split("\n")):
-            if not x.strip():
-                continue
-            if (f, l) != (last[0], last[1] + 1):
-                o.append('# %d "%s"' % (l, f))
-            o.append(x)
-            last = (f, l)
-        with open(t, "w", encoding="utf-8") as g:
-            g.write("\n".join(o) + "\n")
-        src, pre = t, True
+        src, pre = _converted(job, res, path)[0], True
     res.pop("pp", None)
     res.pop("map", None)
     f, bad = external.gcc(job.gcc, src, job.flags + fl, cwd, job.analyzer and not job.fast, pre)
@@ -228,7 +301,7 @@ def load_config(root, path=None):
     with open(p, encoding="utf-8-sig") as f:
         c = json.load(f)
     known = {"edition", "gcc", "flags", "vendor", "include", "define", "sources", "exclude", "isr",
-             "entries", "build", "build_target", "disable", "bool_types", "rulepack", "jobs"}
+             "entries", "build", "build_target", "ti_cgt", "ti_vars", "disable", "bool_types", "rulepack", "jobs"}
     bad = sorted(set(c) - known - {k for k in c if k.startswith("//")})
     if bad:
         raise ValueError("설정 파일에 모르는 항목이 있다: " + ", ".join(bad))
@@ -252,7 +325,7 @@ class Scan(object):
             b = b if os.path.isabs(b) else os.path.join(self.root, b)
         else:
             hit = build.detect(self.root)
-            for k in ("compile_commands.json", ".uvprojx", ".ewp"):
+            for k in ("compile_commands.json", ".uvprojx", ".ewp", ".cproject"):
                 if len(hit[k]) == 1:
                     b = hit[k][0]
                     self.notes.append("빌드 설정을 자동으로 찾았다: " + os.path.relpath(b, self.root))
@@ -265,10 +338,19 @@ class Scan(object):
             fn = build.keil if b.lower().endswith(".uvprojx") else \
                 build.iar if b.lower().endswith(".ewp") else build.compile_commands
             args = (b, c.get("build_target")) if fn is not build.compile_commands else (b,)
+            if os.path.basename(b).lower() == ".cproject":
+                tv = dict(c.get("ti_vars") or {})
+                if c.get("ti_cgt"):
+                    tv.setdefault("CG_TOOL_ROOT", c["ti_cgt"])
+                fn, args = build.ccs, (b, c.get("build_target"), tv)
             db, v, n = fn(*args)
             vendor = vendor or v
+            if getattr(v, "left", None):
+                self.errors.append("프로젝트의 경로 변수를 바꾸지 못했다: " + ", ".join(v.left))
             self.notes += n
         self.vendor = vendor or "gcc"
+        if self.vendor not in ("gcc", "keil", "iar") and self.vendor not in ti.FAMILY:
+            raise ValueError("설정 파일의 vendor를 알 수 없다: %s" % self.vendor)
         self.db = {norm(k).lower(): (k, v) for k, v in db.items()}
         excl = [x.replace("\\", "/").lower() for x in c.get("exclude", [])]
         self.exclude = excl
@@ -307,7 +389,8 @@ class Scan(object):
 
     def prepare(self, srcs):
         c, o = self.cfg, self.o
-        fl = list(c.get("flags", []))
+        istig = self.vendor in ti.FAMILY
+        fl = ti.flags(c.get("flags", []), self.root) if istig else list(c.get("flags", []))
         for d in c.get("define", []) + (o.get("define") or []):
             fl.append("-D" + d)
         for d in c.get("include", []) + (o.get("include") or []):
@@ -334,18 +417,20 @@ class Scan(object):
         self.flags = fl
         mac, inc = {}, []
         probe = [x for x in allf if x.startswith("-m") or build.KEEP_F.match(x)]
-        probe = list(dict.fromkeys(probe))
+        probe = [] if istig else list(dict.fromkeys(probe))
         if g:
             mac, inc, err = tools.gcc_info(g, probe)
             if mac is None:
                 self.errors.append("gcc가 옵션을 받아들이지 않는다: " + err.strip()[:200])
                 mac = {}
             self.tool["gcc"] = tools.version(g) + " (" + g + ")"
-            if not probe and "arm" in os.path.basename(g):
+            if not probe and not istig and "arm" in os.path.basename(g):
                 self.notes.append("CPU 옵션이 없다. 설정 파일의 flags에 -mcpu를 적으면 결과가 정확해진다")
         else:
             self.errors.append("gcc를 찾을 수 없어 구문·자료형·실행 경로 점검을 하지 못했다")
         self.target = Target(mac)
+        tis, ticc = self.prepare_ti(srcs, fl) if istig else (None, None)
+        self.tis, self.ticc = tis, ticc
         an = bool(g) and not o.get("fast") and tools.has_analyzer(g)
         if g and not o.get("fast") and not an:
             self.notes.append("이 gcc는 -fanalyzer를 지원하지 않는다")
@@ -365,10 +450,43 @@ class Scan(object):
         key = json.dumps([self.tool, self.flags, self.exclude, ck, bool(an), bool(o.get("fast")), self.vendor,
                           sorted(extra), _code_hash()], sort_keys=True)
         return Job(root=self.root, gcc=g, flags=fl, tidy=td, checks=ck, analyzer=an, fast=bool(o.get("fast")),
-                   sysdirs=inc, sysinc=[norm(x).lower().rstrip("/") + "/" for x in inc],
+                   ti=tis, ticc=ticc, words=(ti.FAMILY[self.vendor][2] + " " + ti.WORDS[self.vendor]).split() if istig else None,
+                   sysdirs=inc, sysinc=[norm(x).lower().rstrip("/") + "/" for x in (
+                       ti.sdk(ticc, self.root) + [os.path.join(self.root, ".c-check")] if ticc else inc)],
                    exclude=self.exclude, target=self.target, triple=triple, vendor=self.vendor,
                    cache=os.path.join(self.root, ".c-check", "cache"), use_cache=not o.get("no_cache"),
                    key=key, debug=o.get("debug"), bools=extra)
+
+    def prepare_ti(self, srcs, fl):
+        """옵션 조합마다 TI 컴파일러의 매크로와 자료형 크기를 읽는다."""
+        want = getattr(self.vendor, "want", "")
+        exe, v, msg = ti.find(self.vendor, want, self.cfg.get("ti_cgt"))
+        if not exe:
+            self.errors.append(msg)
+            return {}, None
+        if msg:
+            self.notes.append(msg)
+        self.tool["ti"] = "%s %s (%s)" % (ti.FAMILY[self.vendor][1], v, exe)
+        self.notes.append("구문과 실행 경로는 gcc%s로 대신 분석했다. 정렬, 내장 함수, 최적화의 영향은 확인하지 못한다" % (
+            "와 clang-tidy" if not self.o.get("fast") else ""))
+        res = {}
+        for s in srcs:
+            k = self.db.get(norm(s).lower())
+            own = tuple(ti.split((k[1] if k else []) + fl)[0])
+            if own in res:
+                continue
+            pre, mac, err = ti.predef(exe, list(own), os.path.join(self.root, ".c-check", "cache"))
+            if err:
+                self.errors.append(err)
+                res[own] = None
+                continue
+            res[own] = (pre, Target(mac).ti(self.vendor, mac), mac)
+        ok = [x for x in res.values() if x]
+        if ok:
+            self.target = ok[0][1]
+        if not any(x.startswith(("-m", "-v", "--silicon")) for own in res for x in own):
+            self.notes.append("CPU 옵션이 없다. 설정 파일의 flags에 적으면 결과가 정확해진다")
+        return res, exe
 
     # --- 실행 ---
     def run(self, paths):
@@ -383,7 +501,7 @@ class Scan(object):
             k = self.db.get(norm(s).lower())
             if self.db and not k:
                 self.notes.append("빌드 설정에 없는 파일이라 공통 옵션만 썼다: " + os.path.relpath(s, self.root))
-            todo.append((s, k[1] if k else []))
+            todo.append((s, (k[1] if k else []) + (job.flags if job.ti is not None else [])))
         if len(todo) > 1 and n > 1:
             with cf.ProcessPoolExecutor(min(n, len(todo)), initializer=_init, initargs=(job.bools,)) as ex:
                 fs = [ex.submit(analyze, job, s, f) for s, f in todo]
@@ -418,12 +536,20 @@ class Scan(object):
             fs += u["findings"]
         fx = [u["facts"] for u in self.units if u["facts"]]
         whole = self.whole and all(u["ok"] for u in self.units)
-        fs += xtu.run(fx, set(self.cfg.get("isr", [])), set(self.cfg.get("entries", [])), whole)
+        fs += xtu.run(fx, set(self.cfg.get("isr", [])) | self.bios_isr(), set(self.cfg.get("entries", [])), whole)
         self.texts = texts
         self.merge(fs)
         self.complete = all(u["ok"] and not u["lost"] and not any(
-            n.startswith(("전처리 실패", "내부 오류", "gcc", "clang-tidy")) for n in u["notes"])
+            n.startswith(("전처리 실패", "내부 오류", "gcc", "clang-tidy", "TI 컴파일러 실행 실패")) for n in u["notes"])
             for u in self.units) and not self.errors
+
+    def bios_isr(self):
+        """SYS/BIOS 설정 파일(.cfg)에 적힌 인터럽트 함수."""
+        res = set()
+        if self.vendor in ti.FAMILY:
+            for p in glob.glob(os.path.join(self.root, "*.cfg")) + glob.glob(os.path.join(self.root, "*", "*.cfg")):
+                res |= set(re.findall(r"\b(?:Hwi|Swi|Timer|Clock)\.create\([^;]*?[\"']&(\w+)[\"']", read(p)))
+        return res
 
     def merge(self, fs):
         by, order = {}, {"H": 0, "M": 1, "L": 2}
@@ -538,6 +664,8 @@ class Scan(object):
                     by.append("구문·자료형")
                 elif m == "gcc" and "gcc" in full:
                     by.append("gcc")
+                    if "ti" in full and i in {x[0] for x in ti.DIAG.values()}:
+                        by.append("TI 컴파일러")
                 elif m == "tidy" and "tidy" in full:
                     by.append("clang-tidy")
             by = list(dict.fromkeys(by))

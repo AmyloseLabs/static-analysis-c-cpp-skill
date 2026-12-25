@@ -47,12 +47,16 @@ class Target(object):
     def __init__(self, macros=None):
         m = macros or {}
 
+        try:
+            self.char = int(m.get("__CHAR_BIT__", 8))
+        except ValueError:
+            self.char = 8
+
         def size(n, d):
             try:
-                return int(m.get("__SIZEOF_%s__" % n, d)) * 8
-            except ValueError:
+                return int(m["__SIZEOF_%s__" % n]) * self.char
+            except (KeyError, ValueError):
                 return d * 8
-        self.char = 8
         self.short = size("SHORT", 2)
         self.int = size("INT", 4)
         self.long = size("LONG", 4)
@@ -61,5 +65,20 @@ class Target(object):
         self.float = size("FLOAT", 4)
         self.double = size("DOUBLE", 8)
         self.ldouble = size("LONG_DOUBLE", 8)
-        self.char_unsigned = "__CHAR_UNSIGNED__" in m
+        self.char_unsigned = "__CHAR_UNSIGNED__" in m or "__unsigned_chars__" in m
+        self.size, self.max_align, self.word, self.wide = self.ptr, 64, self.ptr, 128
         self.measured = bool(m)
+
+    def ti(self, family, macros):
+        """TI 컴파일러에만 있는 값. 매크로로 알 수 없는 것은 실제 배치를 재어 확인했다."""
+        self.size = self.ptr = int(macros.get("__SIZEOF_SIZE_T__", 4)) * self.char
+        self.wide = 40                  # __int40_t
+        if family == "ti-c2000":
+            self.max_align = 32
+        elif family == "ti-msp430":
+            self.max_align = self.word = 16
+            if "__LARGE_DATA_MODEL__" in macros:
+                self.ptr = 32
+        if family != "ti-msp430":
+            self.word = self.ptr
+        return self

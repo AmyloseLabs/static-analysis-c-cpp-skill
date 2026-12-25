@@ -45,13 +45,15 @@ class T(object):
         if self.k == "arr":
             return self.to.show() + "[]"
         if self.k == "int":
+            if self.bits == 40:
+                return "int40_t" if self.signed else "uint40_t"
             n = {1: "char", 2: "short", 3: "int", 4: "long", 5: "long long"}.get(self.rank, "int")
             return ("signed char" if self.signed and self.rank == 1 else
                     ("" if self.signed else "unsigned ") + n)
         if self.k in ("struct", "union", "enum"):
             return (self.k + " " + self.name).strip()
         if self.k == "float":
-            return {32: "float", 64: "double"}.get(self.bits, "long double")
+            return "double" if self.rank == 7 else {32: "float", 64: "double"}.get(self.bits, "long double")
         return {"func": "함수", "?": "알 수 없음"}.get(self.k, self.k)
 
 
@@ -108,10 +110,10 @@ class Sema(object):
         tg = target
         self.INT = T("int", tg.int, True, 3)
         self.UINT = T("int", tg.int, False, 3)
-        self.CHAR = T("char", 8, not tg.char_unsigned, 1)
-        self.BOOL = T("bool", 8, False, 0)
-        self.SIZE = T("int", tg.ptr, False, 3 if tg.ptr == tg.int else 4)
-        self.ints = [(8, 1), (tg.short, 2), (tg.int, 3), (tg.long, 4), (tg.llong, 5)]
+        self.CHAR = T("char", tg.char, not tg.char_unsigned, 1)
+        self.BOOL = T("bool", tg.char, False, 0)
+        self.SIZE = T("int", tg.size, False, 3 if tg.size == tg.int else 4)
+        self.ints = [(tg.char, 1), (tg.short, 2), (tg.int, 3), (tg.long, 4), (tg.llong, 5)]
         if unit.ast is not None:
             for e in unit.ast.ext:
                 self._top(e)
@@ -140,7 +142,7 @@ class Sema(object):
     def base(self, names, node):
         n = [x for x in names if x not in ("const", "volatile", "restrict", "_Atomic")]
         if len(n) == 1 and n[0] not in ("int", "char", "void", "float", "double", "short", "long",
-                                        "signed", "unsigned", "_Bool", "_Complex"):
+                                        "signed", "unsigned", "_Bool", "_Complex", "__int128"):
             s = self.look(n[0])
             if n[0] == UNKNOWN_T:
                 return UNK
@@ -150,7 +152,7 @@ class Sema(object):
                 if s.t.k == "?":
                     return UNK
                 if n[0] in BOOL_NAMES and s.t.k in ("int", "enum", "char"):
-                    return self.BOOL.copy(td=n[0], bits=s.t.bits or 8)
+                    return self.BOOL.copy(td=n[0], bits=s.t.bits or self.tg.char)
                 return s.t.copy(td=n[0])
             return UNK
         if "_Bool" in n:
@@ -166,7 +168,7 @@ class Sema(object):
             return t
         un = "unsigned" in n
         if "char" in n:
-            return T("int", 8, not un, 1) if un or "signed" in n else self.CHAR
+            return T("int", self.tg.char, not un, 1) if un or "signed" in n else self.CHAR
         if "short" in n:
             return T("int", self.tg.short, not un, 2)
         if n.count("long") >= 2:
@@ -174,7 +176,7 @@ class Sema(object):
         if "long" in n:
             return T("int", self.tg.long, not un, 4)
         if "__int128" in n:
-            return T("int", 128, not un, 5)
+            return T("int", self.tg.wide, not un, 5)
         return T("int", self.tg.int, not un, 3)
 
     def typ(self, n):
@@ -201,7 +203,7 @@ class Sema(object):
                 t.dim = x.v
                 t.var = x.v is None and not x.c
             t.node = n
-            t.bits = (t.dim or 0) * e.bits
+            t.bits = (t.dim or 0) * store(e.bits)
             return t
         if k == "FuncDecl":
             t = T("func", to=self.typ(n.type))
@@ -262,7 +264,7 @@ class Sema(object):
             if not old or s not in self.taglist:
                 self.taglist.append(s)
         self.cache[id(n)] = t
-        f, bits, mx = {}, 0, 8
+        f, bits, mx = {}, 0, self.tg.char
         for d in n.decls:
             if not isinstance(d, A.Decl):
                 continue
@@ -280,9 +282,9 @@ class Sema(object):
             a = self.align(ft)
             mx = max(mx, a)
             if k == "union":
-                bits = max(bits, ft.bits)
+                bits = max(bits, store(ft.bits))
             elif w is None:
-                bits = (bits + a - 1) // a * a + ft.bits
+                bits = (bits + a - 1) // a * a + store(ft.bits)
             else:
                 bits += w
         t.fields = f
@@ -293,8 +295,8 @@ class Sema(object):
         if t.k == "arr":
             return self.align(t.to)
         if t.k in ("struct", "union"):
-            return max([8] + [self.align(x[0]) for x in (t.fields or {}).values()])
-        return max(8, min(t.bits, 64))
+            return max([self.tg.char] + [self.align(x[0]) for x in (t.fields or {}).values()])
+        return max(self.tg.char, min(store(t.bits), self.tg.max_align))
 
     def _enum(self, n):
         if id(n) in self.cache:
@@ -380,7 +382,7 @@ class Sema(object):
             if t.k == "arr" and t.dim is None:
                 if isinstance(d.init, A.InitList):
                     t.dim = len(d.init.exprs)
-                    t.bits = t.dim * t.to.bits
+                    t.bits = t.dim * store(t.to.bits)
 
     def _init(self, n, t):
         if isinstance(n, A.InitList):
@@ -710,9 +712,9 @@ class Sema(object):
         o = n.op
         if o in ("sizeof", "_Alignof"):
             t = self.cache.get(("t", id(n.expr))) or self.ex(n.expr).t
-            v = t.bits // 8 if t.bits and t.k not in ("?", "func") else None
+            v = store(t.bits) // self.tg.char if t.bits and t.k not in ("?", "func") else None
             if o == "_Alignof":
-                v = self.align(t) // 8
+                v = self.align(t) // self.tg.char
             return X(self.SIZE, self.SIZE, v, not t.var)
         x = self.ex(n.expr)
         if o == "&":
@@ -792,6 +794,11 @@ class Sema(object):
             else:
                 e = a.e if a.e.bits > b.e.bits else b.e
         return X(t, e, v, c, not c)
+
+
+def store(bits):
+    """메모리에서 차지하는 크기. 40비트 정수는 64비트를 쓴다."""
+    return 64 if bits == 40 else bits
 
 
 def _char(s):

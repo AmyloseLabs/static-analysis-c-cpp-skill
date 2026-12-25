@@ -3,6 +3,8 @@
 facts()가 파일마다 필요한 사실만 뽑아 단순한 자료로 만들고, run()이 합쳐서 판정한다.
 그래서 파일별 분석을 병렬로 돌리고 결과를 저장해 다시 쓸 수 있다.
 """
+import re
+
 from ..common import LIKELY, REVIEW, SURE, Finding
 from ..pyc import c_ast as A
 from ..pyc import c_generator
@@ -21,7 +23,19 @@ LOCK = set("__disable_irq __set_PRIMASK __set_BASEPRI taskENTER_CRITICAL portENT
            "vPortEnterCritical osKernelLock irq_lock ENTER_CRITICAL CRITICAL_SECTION_BEGIN "
            "vTaskSuspendAll mtx_lock pthread_mutex_lock xSemaphoreTake xQueueSemaphoreTake "
            "osMutexAcquire NVIC_DisableIRQ __NVIC_DisableIRQ HAL_NVIC_DisableIRQ __get_PRIMASK "
-           "__disable_interrupt vPortRaiseBASEPRI ulPortRaiseBASEPRI".split())
+           "__disable_interrupt vPortRaiseBASEPRI ulPortRaiseBASEPRI "
+           # TI
+           "_disable_interrupts _disable_interrupt __disable_interrupts _disable_IRQ _disable_FIQ "
+           "Hwi_disable Swi_disable Task_disable HWI_disable SWI_disable TSK_disable IntMasterDisable "
+           "Interrupt_disableMaster Interrupt_disableGlobal _set_interrupt_priority".split())
+# SYS/BIOS 함수는 매크로가 펼쳐져 긴 이름이 된다.
+BIOS_LOCK = re.compile(r"^(ti_sysbios|xdc_runtime)_\w*?(Hwi|Swi|Task)_disable\w*$|"
+                       r"^(ti_sysbios_\w*|)Gate(Hwi|Swi|All)_enter\w*$")
+BIOS_BLOCK = re.compile(r"^(ti_sysbios_knl_)?Task_sleep\w*$|^TSK_sleep$|^DEVICE_DELAY_US$|^F28x_usDelay$|^SysCtl_delay$")
+# 인터럽트 처리 함수를 인자로 받는 함수
+REGISTER = re.compile(r"^(ti_sysbios_\w*?|)(Hwi|Swi|Timer|Clock)_(create|construct|plug|setFunc)\w*$|"
+                      r"^(HWI_dispatchPlug|IntRegister|Interrupt_register\w*|IntSRegister|\w+IntRegister|IRQ_plug|"
+                      r"intcRegister|CSL_intcHookIsr)$")
 ENTRY = ("_Handler", "_IRQHandler", "_ISR", "_isr", "_irq")
 
 
@@ -114,6 +128,38 @@ def _write(s, n):
     return ""
 
 
+def _asm_lock(s, f):
+    if not s.u.locks:
+        return False
+    at = [x for x in (s.u.loc(n) for n in f.nodes) if not x[2]]
+    a = s.u.loc(f.node)
+    b = max([a[1]] + [x[1] for x in at if x[0] == a[0]])
+    return any(x[0] == a[0] and a[1] <= x[1] <= b for x in s.u.locks)
+
+
+def _handlers(s, f):
+    """인터럽트로 등록하는 함수. 등록 함수의 인자와 벡터 표에 넣는 값에서 찾는다."""
+    res = set()
+
+    def name(n):
+        while isinstance(n, (A.Cast, A.UnaryOp)):
+            n = n.expr
+        if isinstance(n, A.ID):
+            y = s.res.get(id(n))
+            if y is not None and y.kind == "func":
+                res.add(n.name)
+    for c in f.calls:
+        if isinstance(c.name, A.ID) and REGISTER.match(c.name.name) and c.args is not None:
+            for x in c.args.exprs:
+                name(x)
+    for n in f.nodes:
+        if isinstance(n, A.Assignment) and n.op == "=" and isinstance(n.lvalue, A.StructRef):
+            b = n.lvalue.name
+            if isinstance(b, A.ID) and b.name == "PieVectTable":
+                name(n.rvalue)
+    return res
+
+
 def facts(s, target):
     g = c_generator.CGenerator()
     syms = []
@@ -138,9 +184,10 @@ def facts(s, target):
         direct = any(z.kind in ("var", "param", "func") and not z.sys and z.loc == y.loc and
                      _uses(z.t, y.t) for z in s.syms)
         tags.append({"n": y.name, "loc": y.loc, "refs": len(y.refs) + direct})
-    funcs = []
+    funcs, hand = [], set()
     for f in s.funcs:
         calls, acc = [], []
+        hand |= _handlers(s, f)
         for c in f.calls:
             if isinstance(c.name, A.ID):
                 y = s.res.get(id(c.name))
@@ -164,10 +211,10 @@ def facts(s, target):
                         "loc": y.loc, "def": y.isdef, "at": x, "w": _write(s, n), "vol": vol,
                         "pvol": bool(fl) and any("volatile" in z[0].q for z in fl.values()),
                         "atomic": "_Atomic" in t.q, "const": "const" in t.q, "ptr": y.t.k == "ptr",
-                        "big": t.k in ("int", "float", "ptr") and t.bits > target.ptr, "bits": t.bits})
+                        "big": t.k in ("int", "float", "ptr") and t.bits > target.word, "bits": t.bits})
         funcs.append({"n": f.name, "static": f.static, "isr": f.isr, "calls": calls, "acc": acc,
-                      "locked": any(c[0] in LOCK for c in calls)})
-    return {"path": s.u.path, "syms": syms, "tags": tags, "funcs": funcs,
+                      "locked": any(c[0] in LOCK or BIOS_LOCK.match(c[0]) for c in calls) or _asm_lock(s, f)})
+    return {"path": s.u.path, "syms": syms, "tags": tags, "funcs": funcs, "handlers": sorted(hand),
             "attrs": {k: sorted(v) for k, v in s.u.attrs.items()},
             "ext_refs": sorted({y.name for y in s.syms if y.linkage == "ext" and y.refs})}
 
@@ -298,7 +345,7 @@ def run(units, isr_names=(), entries=(), whole=True):
 
     graph, where = _calls(units)
     _recursion(graph, add)
-    _isr(graph, where, add, isr_names)
+    _isr(graph, where, add, set(isr_names) | {h for u in units for h in u.get("handlers", ())})
     return out
 
 
@@ -391,7 +438,7 @@ def _isr(g, where, add, names):
                 a["main"].append((f, x))
         if k in reach:
             for c in f["calls"]:
-                if c[0] in ISR_BLOCK and not c[3]:
+                if (c[0] in ISR_BLOCK or BIOS_BLOCK.match(c[0])) and not c[3]:
                     add("isr-blocking-call", None, "%s (인터럽트에서 닿는 %s 안)" % (c[0], f["n"]),
                         loc=(c[1], c[2]))
     for a in acc.values():

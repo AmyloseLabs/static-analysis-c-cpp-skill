@@ -39,6 +39,13 @@ DROP_CALL = {"__attribute__": "attr", "__attribute": "attr", "__declspec": "attr
              "__svc_indirect": None}
 TO_UNKNOWN = {"__builtin_va_arg", "__builtin_offsetof", "__builtin_choose_expr", "_Generic",
               "__builtin_convertvector", "__real__", "__imag__"}
+# TI 컴파일러에서만 예약어인 단어. 다른 컴파일러에서는 평범한 이름이므로 바꾸지 않는다.
+TI_DROP = {"far": None, "near": None, "cregister": None, "ioport": None, "interrupt": "interrupt",
+           "__far": None, "__near": None, "__cregister": None, "__ioport": None, "__interrupt": "interrupt"}
+TI_PRAGMA = {"INTERRUPT": "interrupt", "DATA_SECTION": "section", "LOCATION": "section", "RETAIN": "used",
+             "SYMBOL_RETAIN": "used", "FUNC_EXT_CALLED": "used", "NOINIT": "noinit", "PERSISTENT": "noinit",
+             "FUNC_NEVER_RETURNS": "noreturn", "WEAK": "weak"}
+ASM_LOCK = re.compile(r"(?i)\bsetc\s+[^\"]*INTM|\bDINT\b|\bcpsid\b")
 ATTR_WORDS = {"interrupt": "interrupt", "isr": "interrupt", "signal": "interrupt",
               "weak": "weak", "used": "used", "noreturn": "noreturn", "packed": "packed",
               "section": "section", "constructor": "used", "naked": "asm", "alias": "used",
@@ -65,6 +72,7 @@ class Unit(object):
         self.error = None
         self.asm_funcs = set()
         self.label_addr = set()
+        self.locks = []         # (파일, 줄) 어셈블리로 인터럽트를 막은 곳
         self.asm_ids = set()    # 어셈블리 안에서 쓴 이름
         self.defs = []          # 이번 설정에서 실제로 정의된 매크로 (이름, 파일, 줄)
         self.active = {}        # 파일 -> 전처리 뒤에도 남은 줄
@@ -92,8 +100,8 @@ def norm(p):
     return os.path.normpath(p).replace("\\", "/")
 
 
-def load(path, pp_text, is_system, raw_line=None):
-    """pp_text: gcc -E 결과."""
+def load(path, pp_text, is_system, raw_line=None, ti=None):
+    """pp_text: gcc -E 결과. ti: TI 컴파일러에서 예약어인 단어 목록."""
     u = Unit(norm(path))
     out, cur, line, sysf = [], u.path, 1, False
     cache = {}
@@ -126,7 +134,12 @@ def load(path, pp_text, is_system, raw_line=None):
         line += 1
     # 앞에 붙이는 선언은 0번째 줄에 넣어 줄 번호를 유지한다.
     u.raw_line = raw_line or (lambda f, n: "")
-    text = _sanitize("\n".join(out), u)
+    text = _sanitize("\n".join(out), u, ti)
+    if ti is not None:
+        for f, l, p in u.pragmas:
+            m = re.match(r"(\w+)\s*\(\s*(\w+)", p)
+            if m and m.group(1) in TI_PRAGMA:
+                u.attrs.setdefault(m.group(2), set()).add(TI_PRAGMA[m.group(1)])
     _parse(text, u)
     return u
 
@@ -145,7 +158,11 @@ def _pair(ts, i):
     return len(ts) - 1
 
 
-def _sanitize(text, u):
+def _sanitize(text, u, ti=None):
+    drop, rename = DROP, RENAME
+    if ti is not None:
+        drop = dict(DROP, **{k: TI_DROP[k] for k in ti})
+        rename = dict(RENAME, __int40_t="__int128")
     ts = [(m.group(), m.start(), m.end()) for m in _T.finditer(text)]
     starts = [0] + [m.end() for m in re.finditer("\n", text)]
     import bisect
@@ -154,6 +171,7 @@ def _sanitize(text, u):
         return bisect.bisect_right(starts, ts[i][1])
 
     edits = []      # (시작, 끝, 대체)
+    words = {}
     skip_to = -1
 
     def note(i, name):
@@ -177,7 +195,7 @@ def _sanitize(text, u):
                 if prev:
                     return prev
                 break
-            if re.match(r"[A-Za-z_]", t) and t not in DROP and t not in RENAME:
+            if re.match(r"[A-Za-z_]", t) and t not in drop and t not in rename:
                 prev = t
             k += 1
         k = i - 1
@@ -212,6 +230,8 @@ def _sanitize(text, u):
             u.attrs.setdefault(n, set()).add(word)
 
     def asm(i, j):
+        if ti is not None and ASM_LOCK.search(text[ts[i][1]:ts[j][2]]):
+            u.locks.append(u.loc(ln(i))[:2])
         u.asm_ids.update(t[0] for t in ts[i:j + 1] if re.match(r"[A-Za-z_]", t[0]))
 
     n = len(ts)
@@ -223,17 +243,27 @@ def _sanitize(text, u):
         if t in ("0", "1"):
             # stdbool.h의 true와 false는 전처리 뒤 1과 0이 되므로 원본 줄을 보고 되살린다.
             f, l, s = u.loc(ln(i))
-            if s and re.search(r"\b(true|false)\b", u.raw_line(f, l)):
+            if s and ti is not None and "NULL" in u.raw_line(f, l):
+                # TI의 NULL은 0이다. 같은 줄의 false와 섞이지 않게 나온 순서로 맞춘다.
+                if (f, l) not in words:
+                    words[f, l] = re.findall(r"\b(true|false|NULL)\b", re.sub(r"//.*|/\*.*?\*/", "", u.raw_line(f, l)))
+                q = words[f, l]
+                while q and (q[0] == "true") != (t == "1"):
+                    q.pop(0)
+                w = q.pop(0) if q else ""
+                if w:
+                    edits.append((a, b, {"true": "__cc_true", "false": "__cc_false", "NULL": "((void *)0)"}[w]))
+            elif s and re.search(r"\b(true|false)\b", u.raw_line(f, l)):
                 edits.append((a, b, "__cc_true" if t == "1" else "__cc_false"))
         elif re.match(r"^[\d.].*[ij][fFlL]?$", t) and not t.lower().startswith("0x"):
             edits.append((a, b, re.sub("[ij]", "", t)))
-        elif t in RENAME:
-            edits.append((a, b, RENAME[t]))
-        elif t in DROP:
+        elif t in rename:
+            edits.append((a, b, rename[t]))
+        elif t in drop:
             if t != "__extension__":
                 note(i, t)
-                if DROP[t]:
-                    mark(i, i, DROP[t])
+                if drop[t]:
+                    mark(i, i, drop[t])
             edits.append((a, b, ""))
         elif t in DROP_CALL and nx == "(":
             j = _pair(ts, i + 1)
